@@ -20,24 +20,48 @@ export default function Compras() {
   const [receber, setReceber] = useState(null)
   const [editar, setEditar] = useState(null)
   const [cancelar, setCancelar] = useState(null)
+  const [verCancelados, setVerCancelados] = useState(false)
+  const [erro, setErro] = useState(null)
+  const [loading, setLoading] = useState(true)
 
   const load = async () => {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('pedidos_compra')
       .select('*, fornecedores(nome), pedido_compra_itens(*, produtos(nome))')
       .order('data_pedido', { ascending: false })
+    setErro(error ? error.message : null)
     setPedidos(data || [])
+    setLoading(false)
   }
   useEffect(() => {
     load()
-    supabase.from('fornecedores').select('*').order('nome').then(({ data }) => setFornecedores(data || []))
-    supabase.from('produtos').select('id, nome, cod, tamanhos').eq('ativo', true).order('nome').then(({ data }) => setProdutos(data || []))
+    supabase.from('fornecedores').select('*').order('nome').then(({ data, error }) => {
+      if (error) setErro(error.message)
+      setFornecedores(data || [])
+    })
+    supabase.from('produtos').select('id, nome, cod, tamanhos').eq('ativo', true).order('nome').then(({ data, error }) => {
+      if (error) setErro(error.message)
+      setProdutos(data || [])
+    })
   }, [])
+
+  /* Reativa pedido cancelado por engano. Volta para "confirmado": o pedido
+     existe de novo na fila de recebimento. A nota do cancelamento fica nas
+     observações de propósito, como histórico. */
+  const reativar = async (p) => {
+    if (!confirm(`Reativar o pedido de ${p.fornecedores?.nome || 'fornecedor'} de ${dataBR(p.data_pedido)}? Ele volta para a fila de recebimento.`)) return
+    const { error } = await supabase.from('pedidos_compra').update({ status: 'confirmado' }).eq('id', p.id)
+    if (error) return alert('Não foi possível reativar o pedido:\n\n' + error.message)
+    load()
+  }
 
   const totalPedido = (p) => (p.pedido_compra_itens || []).reduce((s, i) => s + i.quantidade * i.preco_unitario, 0)
   const pendentePedido = (p) => (p.pedido_compra_itens || []).reduce((s, i) => s + (i.quantidade - i.quantidade_recebida), 0)
   const recebidasPedido = (p) => (p.pedido_compra_itens || []).reduce((s, i) => s + (i.quantidade_recebida || 0), 0)
   const atrasado = (p) => p.data_prevista && !['recebido', 'cancelado'].includes(p.status) && new Date(p.data_prevista) < new Date()
+
+  const cancelados = pedidos.filter((p) => p.status === 'cancelado')
+  const visiveis = verCancelados ? pedidos : pedidos.filter((p) => p.status !== 'cancelado')
 
   return (
     <Page>
@@ -49,8 +73,24 @@ export default function Compras() {
         </div>
       )}
 
-      <Card title="Pedidos de compra">
-        {pedidos.length === 0 ? <Empty>Nenhum pedido ainda.</Empty> : (
+      {erro && (
+        <div className="bg-alerta/10 text-alerta text-sm rounded-md p-3 mb-4">
+          Não foi possível carregar os pedidos de compra: {erro}
+          <div className="text-xs mt-1 text-alerta/80">
+            A lista abaixo pode estar incompleta. Recarregue a página antes de decidir qualquer coisa.
+          </div>
+        </div>
+      )}
+
+      <Card title="Pedidos de compra" right={cancelados.length > 0 && (
+        <label className="text-xs text-ink/60 flex items-center gap-1.5 cursor-pointer">
+          <input type="checkbox" checked={verCancelados} onChange={(e) => setVerCancelados(e.target.checked)} />
+          Mostrar {cancelados.length} cancelado{cancelados.length > 1 ? 's' : ''}
+        </label>
+      )}>
+        {loading ? <Empty>Carregando…</Empty> : visiveis.length === 0 ? (
+          <Empty>{pedidos.length === 0 ? 'Nenhum pedido ainda.' : 'Nenhum pedido ativo. Marque "Mostrar cancelados" para ver os demais.'}</Empty>
+        ) : (
           <div className="overflow-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-ink/45 text-xs border-b border-borda">
@@ -58,7 +98,7 @@ export default function Compras() {
                 <th className="py-2 px-3">Previsão</th><th className="py-2 px-3 text-right">Total</th>
                 <th className="py-2 px-3 text-right">Pendente</th><th className="py-2 px-3">Status</th><th className="py-2 pl-3"></th>
               </tr></thead>
-              <tbody>{pedidos.map((p) => {
+              <tbody>{visiveis.map((p) => {
                 const [tone, label] = statusBadge[p.status] || ['neutro', p.status]
                 const recebidas = recebidasPedido(p)
                 return (
@@ -67,9 +107,14 @@ export default function Compras() {
                     <td className="py-2 px-3 text-ink/60">{dataBR(p.data_pedido)}</td>
                     <td className="py-2 px-3 text-ink/60">{dataBR(p.data_prevista)} {atrasado(p) && <Badge tone="vermelho">atrasado</Badge>}</td>
                     <td className="py-2 px-3 text-right tnum">{brl(totalPedido(p))}</td>
-                    <td className="py-2 px-3 text-right tnum">{num(pendentePedido(p))} pç</td>
+                    <td className="py-2 px-3 text-right tnum">
+                      {p.status === 'cancelado' ? <span className="text-ink/35">—</span> : `${num(pendentePedido(p))} pç`}
+                    </td>
                     <td className="py-2 px-3"><Badge tone={tone}>{label}</Badge></td>
                     <td className="py-2 pl-3 text-right whitespace-nowrap">
+                      {p.status === 'cancelado' && (
+                        <button type="button" onClick={() => reativar(p)} className="text-xs font-medium text-ink/70 hover:text-ink px-2 py-1 rounded hover:bg-ink/5 mr-1">Reativar</button>
+                      )}
                       <button type="button" onClick={() => setEditar(p)} className="text-xs font-medium text-ink/70 hover:text-ink px-2 py-1 rounded hover:bg-ink/5 mr-1">Editar</button>
                       {recebidas === 0 && p.status !== 'cancelado' && (
                         <button type="button" onClick={() => setCancelar(p)} className="text-xs font-medium text-ink/70 hover:text-alerta px-2 py-1 rounded hover:bg-alerta/5 mr-1">Cancelar</button>
@@ -348,21 +393,24 @@ function EditarPedido({ pedido, fornecedores, produtos, onClose, onSaved }) {
    segunda etapa falhava, os itens já tinham sido apagados e não havia como
    recuperá-los. Por isso virou uma única operação que não apaga nada. */
 function CancelarPedido({ pedido, onClose, onSaved }) {
+  const [motivo, setMotivo] = useState('')
   const [salvando, setSalvando] = useState(false)
+  const [erro, setErro] = useState(null)
   const itens = pedido.pedido_compra_itens || []
   const total = itens.reduce((s, i) => s + i.quantidade * i.preco_unitario, 0)
   const pecas = itens.reduce((s, i) => s + i.quantidade, 0)
 
   const confirmar = async () => {
-    setSalvando(true)
+    setErro(null); setSalvando(true)
+    // A nota do cancelamento entra nas observações sem apagar o que já havia.
+    const nota = `Cancelado em ${dataBR(hoje())}${motivo.trim() ? `: ${motivo.trim()}` : ''}`
+    const observacoes = [pedido.observacoes, nota].filter(Boolean).join(' | ')
     const { error } = await supabase
       .from('pedidos_compra')
-      .update({ status: 'cancelado' })
+      .update({ status: 'cancelado', observacoes })
       .eq('id', pedido.id)
-    if (error) {
-      setSalvando(false)
-      return alert('Não foi possível cancelar o pedido:\n\n' + error.message)
-    }
+    setSalvando(false)
+    if (error) return setErro(error.message)
     onSaved()
   }
 
@@ -380,11 +428,20 @@ function CancelarPedido({ pedido, onClose, onSaved }) {
           <div className="flex justify-between"><span className="text-ink/50">Itens</span><b>{itens.length} linha(s), {num(pecas)} pç</b></div>
           <div className="flex justify-between"><span className="text-ink/50">Total</span><b className="tnum">{brl(total)}</b></div>
         </div>
+
+        <Field label="Por que está cancelando?">
+          <input className={inputCls} value={motivo} onChange={(e) => setMotivo(e.target.value)}
+            placeholder="Ex.: lançado em duplicidade" />
+        </Field>
+
         <p className="text-xs text-ink/45">
           Este pedido não tem nenhuma peça recebida, então nada sai do estoque e nenhuma conta a
-          pagar é afetada. Ele deixa de contar como mercadoria em trânsito e some da fila de
-          recebimento, mas continua no histórico.
+          pagar é afetada. Ele sai da lista e da fila de recebimento, mas continua no histórico —
+          marque "Mostrar cancelados" para vê-lo de novo, e dá para reativar depois.
         </p>
+
+        {erro && <div className="bg-alerta/10 text-alerta text-sm rounded-md p-3">{erro}</div>}
+
         <div className="flex justify-end gap-2 pt-1">
           <Button variant="ghost" onClick={onClose}>Voltar</Button>
           <Button onClick={confirmar} disabled={salvando}>{salvando ? 'Cancelando…' : 'Cancelar pedido'}</Button>
