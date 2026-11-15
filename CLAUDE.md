@@ -27,7 +27,7 @@
 | Atividade | Revenda de sandálias e calçados, Recife-PE |
 | Formalização | MEI, CNAE 4782-2/01 (comércio varejista de calçados), aberto em out/2026 |
 | Fornecedor | Fábrica "Blue", Campina Grande-PB |
-| Grades de tamanho | 36-37, 37-38, 39-40, 41-42, 43-44 (pares, não numeração individual) |
+| Grades de tamanho | 35-36, 37-38, 39-40, 41-42, 43-44 (pares, não numeração individual). Conferido no banco em 15/11/2026 — a primeira grade é **35-36**, não 36-37 |
 | Pagamento | Pix, chave +5581973425000 (ROBERTO DE M C FILHO), BR Code **tipo 11** (formato Inter) |
 | WhatsApp | +55 81 97342-5000 |
 | Retirada | Rua Ibiapaba, 90 — Tamarineira, Recife |
