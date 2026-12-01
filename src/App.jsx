@@ -9,6 +9,7 @@ import Vendas from './pages/Vendas.jsx'
 import Financeiro from './pages/Financeiro.jsx'
 import Ativacoes from './pages/Ativacoes.jsx'
 import Cadastros from './pages/Cadastros.jsx'
+import Cupons from './pages/Cupons.jsx'
 
 const nav = [
   { to: '/', label: 'Painel', end: true },
@@ -17,6 +18,7 @@ const nav = [
   { to: '/vendas', label: 'Vendas' },
   { to: '/financeiro', label: 'Financeiro' },
   { to: '/ativacoes', label: 'Ativações' },
+  { to: '/cupons', label: 'Cupons' },
   { to: '/cadastros', label: 'Cadastros' },
 ]
 
@@ -71,6 +73,7 @@ export default function App() {
           <Route path="/vendas" element={<Vendas />} />
           <Route path="/financeiro" element={<Financeiro />} />
           <Route path="/ativacoes" element={<Ativacoes />} />
+          <Route path="/cupons" element={<Cupons />} />
           <Route path="/cadastros" element={<Cadastros />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
