@@ -32,6 +32,7 @@ export default function Cupons() {
   const [salvando, setSalvando] = useState(false)
   const [erroForm, setErroForm] = useState(null)
   const [verInativos, setVerInativos] = useState(false)
+  const [pagando, setPagando] = useState(null)
 
   const load = async () => {
     const [c, v] = await Promise.all([
@@ -51,9 +52,11 @@ export default function Cupons() {
   const ativos = linhas.filter((l) => l.ativo)
   const visiveis = verInativos ? linhas : ativos
 
-  const totalDevido = comissoes.reduce((s, v) => s + Number(v.comissao_total || 0), 0)
-  const totalVendido = comissoes.reduce((s, v) => s + Number(v.faturamento || 0), 0)
-  const totalDesconto = comissoes.reduce((s, v) => s + Number(v.desconto_dado || 0), 0)
+  const soma = (campo) => comissoes.reduce((s, v) => s + Number(v[campo] || 0), 0)
+  const totalAberto = soma('comissao_aberta')
+  const totalPago = soma('comissao_paga')
+  const totalVendido = soma('faturamento')
+  const totalDesconto = soma('desconto_dado')
 
   const abrirNovo = () => { setEditandoId(null); setF(VAZIO); setErroForm(null); setOpen(true) }
   const abrirEdicao = (l) => {
@@ -108,8 +111,10 @@ export default function Cupons() {
 
       <ErroCarga msg={erro} />
 
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-6">
-        <Kpi label="Comissão a pagar" value={brl(totalDevido)} hint="soma de todos os cupons" />
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+        <Kpi label="Comissão em aberto" value={brl(totalAberto)} hint="ainda não paga"
+          tone={totalAberto > 0 ? 'negativo' : 'default'} />
+        <Kpi label="Já pago" value={brl(totalPago)} />
         <Kpi label="Vendido por cupom" value={brl(totalVendido)} />
         <Kpi label="Desconto concedido" value={brl(totalDesconto)} />
       </div>
@@ -133,6 +138,8 @@ export default function Cupons() {
                 <th className="py-2 px-3 text-right">Pedidos</th>
                 <th className="py-2 px-3 text-right">Vendido</th>
                 <th className="py-2 px-3 text-right">Comissão</th>
+                <th className="py-2 px-3 text-right">Paga</th>
+                <th className="py-2 px-3 text-right">Em aberto</th>
                 <th className="py-2 px-3">Última venda</th>
                 <th className="py-2 pl-3"></th>
               </tr></thead>
@@ -153,9 +160,19 @@ export default function Cupons() {
                     <td className="py-2 px-3 text-right tnum">{Number(l.desconto_pct)}%</td>
                     <td className="py-2 px-3 text-right tnum">{num(v.pedidos || 0)}</td>
                     <td className="py-2 px-3 text-right tnum">{brl(v.faturamento || 0)}</td>
-                    <td className="py-2 px-3 text-right tnum font-medium">{brl(v.comissao_total || 0)}</td>
+                    <td className="py-2 px-3 text-right tnum">{brl(v.comissao_total || 0)}</td>
+                    <td className="py-2 px-3 text-right tnum text-ink/50">{brl(v.comissao_paga || 0)}</td>
+                    <td className={'py-2 px-3 text-right tnum font-medium' + (Number(v.comissao_aberta) > 0 ? ' text-alerta' : '')}>
+                      {brl(v.comissao_aberta || 0)}
+                    </td>
                     <td className="py-2 px-3 text-ink/60">{v.ultima_venda ? dataBR(v.ultima_venda) : '—'}</td>
                     <td className="py-2 pl-3 text-right whitespace-nowrap">
+                      {Number(v.comissao_aberta) > 0 && (
+                        <button type="button" onClick={() => setPagando({ cupom: l, resumo: v })}
+                          className="text-xs font-medium text-esmeralda hover:underline px-2 py-1 mr-1">
+                          Registrar pagamento
+                        </button>
+                      )}
                       <button type="button" onClick={() => abrirEdicao(l)}
                         className="text-xs font-medium text-ink/70 hover:text-ink px-2 py-1 rounded hover:bg-ink/5 mr-1">
                         Editar
@@ -173,7 +190,7 @@ export default function Cupons() {
         )}
 
         <p className="text-xs text-ink/45 mt-3">
-          A comissão conta apenas pedido pago ou entregue. Pendente e cancelado ficam de fora.
+          A comissão conta apenas pedido pago ou entregue. Pendente e cancelado ficam de fora. Ela entra como custo no lucro no momento da venda, e sai do caixa quando você registra o pagamento.
           O valor por produto é congelado no momento da venda: mudar a tabela depois não reescreve pedido antigo.
         </p>
 
@@ -218,6 +235,12 @@ export default function Cupons() {
           </div>
         </Modal>
       </Card>
+
+      {pagando && (
+        <RegistrarPagamento dados={pagando}
+          onClose={() => setPagando(null)}
+          onSaved={() => { setPagando(null); load() }} />
+      )}
 
       <Relatorio />
 
@@ -462,5 +485,100 @@ function Relatorio() {
         </>
       )}
     </Card>
+  )
+}
+
+
+/* Registra o acerto com o influenciador. Sem isso a comissão em aberto cresce
+   para sempre e a sugestão de retirada passa a reservar dinheiro que já saiu. */
+function RegistrarPagamento({ dados, onClose, onSaved }) {
+  const { cupom, resumo } = dados
+  const hoje = new Date().toISOString().slice(0, 10)
+  const [valor, setValor] = useState(Number(resumo.comissao_aberta || 0).toFixed(2))
+  const [data, setData] = useState(hoje)
+  const [inicio, setInicio] = useState('')
+  const [fim, setFim] = useState('')
+  const [obs, setObs] = useState('')
+  const [salvando, setSalvando] = useState(false)
+  const [erro, setErro] = useState(null)
+
+  const aberta = Number(resumo.comissao_aberta || 0)
+  const v = Number(valor)
+  const sobra = aberta - (Number.isFinite(v) ? v : 0)
+
+  const salvar = async () => {
+    if (!(v > 0)) return setErro('Informe um valor maior que zero.')
+    setErro(null); setSalvando(true)
+    const { error } = await supabase.from('comissao_pagamentos').insert({
+      cupom_id: cupom.id,
+      valor: v,
+      data_pagamento: data,
+      periodo_inicio: inicio || null,
+      periodo_fim: fim || null,
+      observacao: obs.trim() || null,
+    })
+    setSalvando(false)
+    if (error) {
+      return setErro(/relation .*comissao_pagamentos.* does not exist/i.test(error.message)
+        ? 'A tabela de pagamentos ainda não existe no banco. Rode a migração 0011_comissao_no_resultado.sql.'
+        : error.message)
+    }
+    onSaved()
+  }
+
+  return (
+    <Modal open onClose={onClose} title="Registrar pagamento de comissão" width="max-w-md">
+      <div className="space-y-3">
+        <div className="border border-borda rounded-md p-3 text-sm space-y-1">
+          <div className="flex justify-between"><span className="text-ink/50">Influenciador</span><b>{cupom.influenciador}</b></div>
+          <div className="flex justify-between"><span className="text-ink/50">Cupom</span><b>{cupom.codigo}</b></div>
+          <div className="flex justify-between"><span className="text-ink/50">Comissão acumulada</span><b className="tnum">{brl(resumo.comissao_total)}</b></div>
+          <div className="flex justify-between"><span className="text-ink/50">Já paga</span><b className="tnum">{brl(resumo.comissao_paga)}</b></div>
+          <div className="flex justify-between"><span className="text-ink/50">Em aberto</span><b className="tnum text-alerta">{brl(aberta)}</b></div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Valor pago">
+            <input type="number" step="0.01" min="0" className={inputCls} value={valor}
+              onChange={(e) => setValor(e.target.value)} />
+          </Field>
+          <Field label="Data do pagamento">
+            <input type="date" className={inputCls} value={data} onChange={(e) => setData(e.target.value)} />
+          </Field>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Período de (opcional)">
+            <input type="date" className={inputCls} value={inicio} onChange={(e) => setInicio(e.target.value)} />
+          </Field>
+          <Field label="Período até (opcional)">
+            <input type="date" className={inputCls} value={fim} onChange={(e) => setFim(e.target.value)} />
+          </Field>
+        </div>
+        <Field label="Observação (opcional)">
+          <input className={inputCls} value={obs} placeholder="Pix em 01/12"
+            onChange={(e) => setObs(e.target.value)} />
+        </Field>
+
+        {Number.isFinite(v) && v > 0 && Math.abs(sobra) > 0.004 && (
+          <div className="bg-sand/15 text-[#8a6b1c] text-sm rounded-md p-3">
+            {sobra > 0
+              ? <>Pagamento parcial: ficam <b>{brl(sobra)}</b> em aberto.</>
+              : <>O valor passa em <b>{brl(-sobra)}</b> do que está em aberto. O saldo fica negativo até a próxima venda.</>}
+          </div>
+        )}
+
+        <p className="text-xs text-ink/45">
+          O pagamento sai do caixa na data informada e reduz o que a sugestão de retirada reserva.
+          O lucro não muda: a comissão já entrou como custo quando a venda aconteceu.
+        </p>
+
+        {erro && <div className="bg-alerta/10 text-alerta text-sm rounded-md p-3">{erro}</div>}
+
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+          <Button onClick={salvar} disabled={salvando}>{salvando ? 'Salvando…' : 'Registrar'}</Button>
+        </div>
+      </div>
+    </Modal>
   )
 }
