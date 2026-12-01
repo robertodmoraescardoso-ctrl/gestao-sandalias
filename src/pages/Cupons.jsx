@@ -219,6 +219,8 @@ export default function Cupons() {
         </Modal>
       </Card>
 
+      <Relatorio />
+
       <TabelaComissao />
     </Page>
   )
@@ -311,6 +313,154 @@ function TabelaComissao() {
         vermelho — não é proibido, é só um aviso de que está comendo bastante da margem.
         Confira o custo real do par em Estoque antes de subir.
       </p>
+    </Card>
+  )
+}
+
+
+/* Relatório pedido a pedido, para fechar o mês com cada influenciador.
+   A v_comissoes soma desde sempre; isso aqui serve para pagar. */
+function Relatorio() {
+  const hoje = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  const primeiroDia = `${hoje.getFullYear()}-${pad(hoje.getMonth() + 1)}-01`
+  const ultimoDia = `${hoje.getFullYear()}-${pad(hoje.getMonth() + 1)}-${pad(new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0).getDate())}`
+
+  const [cupons, setCupons] = useState([])
+  const [cupomId, setCupomId] = useState('')
+  const [inicio, setInicio] = useState(primeiroDia)
+  const [fim, setFim] = useState(ultimoDia)
+  const [linhas, setLinhas] = useState([])
+  const [erro, setErro] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const [copiado, setCopiado] = useState(false)
+
+  useEffect(() => {
+    supabase.from('cupons').select('id, codigo, influenciador').order('influenciador')
+      .then(({ data, error }) => {
+        if (error) setErro(error.message)
+        setCupons(data || [])
+      })
+  }, [])
+
+  const buscar = async () => {
+    setLoading(true); setErro(null); setCopiado(false)
+    let q = supabase.from('v_comissao_pedidos').select('*')
+      .gte('data', inicio).lte('data', fim).order('criado_em')
+    if (cupomId) q = q.eq('cupom_id', Number(cupomId))
+    const { data, error } = await q
+    setErro(error ? error.message : null)
+    setLinhas(data || [])
+    setLoading(false)
+  }
+  useEffect(() => { buscar() }, [])   // abre já com o mês corrente
+
+  const totPares = linhas.reduce((s, l) => s + Number(l.pares || 0), 0)
+  const totFat = linhas.reduce((s, l) => s + Number(l.total || 0), 0)
+  const totDesc = linhas.reduce((s, l) => s + Number(l.desconto_valor || 0), 0)
+  const totCom = linhas.reduce((s, l) => s + Number(l.comissao_valor || 0), 0)
+
+  const cupomEscolhido = cupons.find((c) => String(c.id) === String(cupomId))
+
+  /* Texto pronto para mandar no WhatsApp do influenciador, com a conta aberta.
+     Comissão sem extrato vira discussão; com extrato, vira recibo. */
+  const montarResumo = () => {
+    const quem = cupomEscolhido ? cupomEscolhido.influenciador : 'todos os cupons'
+    const cab = `Comissão Beblue — ${quem}\n${dataBR(inicio)} a ${dataBR(fim)}\n`
+    const corpo = linhas.map((l) =>
+      `${dataBR(l.data)} · ${l.pedido_codigo || l.pedido_id} · ${l.itens_resumo || '—'} — ${brl(l.comissao_valor)}`
+    ).join('\n')
+    const pe = `\n${num(totPares)} par(es) em ${linhas.length} pedido(s)\nTotal a receber: ${brl(totCom)}`
+    return cab + (corpo ? '\n' + corpo + '\n' : '\nNenhuma venda no período.\n') + pe
+  }
+
+  const copiar = async () => {
+    try {
+      await navigator.clipboard.writeText(montarResumo())
+      setCopiado(true); setTimeout(() => setCopiado(false), 2200)
+    } catch {
+      alert(montarResumo())   // navegador recusou a área de transferência
+    }
+  }
+
+  return (
+    <Card title="Relatório para fechar o mês" right={
+      linhas.length > 0 && (
+        <Button variant="ghost" onClick={copiar}>
+          {copiado ? 'Copiado' : 'Copiar resumo'}
+        </Button>
+      )
+    }>
+      <ErroCarga msg={erro} />
+
+      <div className="flex flex-wrap items-end gap-3 mb-4">
+        <Field label="Cupom">
+          <select className={inputCls + ' !w-52'} value={cupomId} onChange={(e) => setCupomId(e.target.value)}>
+            <option value="">Todos</option>
+            {cupons.map((c) => (
+              <option key={c.id} value={c.id}>{c.codigo} — {c.influenciador}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="De"><input type="date" className={inputCls + ' !w-40'} value={inicio} onChange={(e) => setInicio(e.target.value)} /></Field>
+        <Field label="Até"><input type="date" className={inputCls + ' !w-40'} value={fim} onChange={(e) => setFim(e.target.value)} /></Field>
+        <Button onClick={buscar} disabled={loading}>{loading ? 'Buscando…' : 'Buscar'}</Button>
+      </div>
+
+      {loading ? <Empty>Carregando…</Empty> : linhas.length === 0 ? (
+        <Empty>Nenhuma venda com cupom nesse período.</Empty>
+      ) : (
+        <>
+          <div className="overflow-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-ink/45 text-xs border-b border-borda">
+                <th className="py-2 pr-3">Data</th><th className="py-2 px-3">Pedido</th>
+                <th className="py-2 px-3">Cupom</th><th className="py-2 px-3">Cliente</th>
+                <th className="py-2 px-3">Itens</th>
+                <th className="py-2 px-3 text-right">Total</th>
+                <th className="py-2 px-3 text-right">Desconto</th>
+                <th className="py-2 pl-3 text-right">Comissão</th>
+              </tr></thead>
+              <tbody>{linhas.map((l) => (
+                <tr key={l.pedido_id} className="border-b border-borda/50">
+                  <td className="py-2 pr-3 text-ink/60 whitespace-nowrap">{dataBR(l.data)}</td>
+                  <td className="py-2 px-3 font-medium">{l.pedido_codigo || l.pedido_id}</td>
+                  <td className="py-2 px-3"><Badge tone="azul">{l.cupom}</Badge></td>
+                  <td className="py-2 px-3 text-ink/60">{l.cliente_nome || '—'}</td>
+                  <td className="py-2 px-3 text-ink/60 max-w-[260px]">{l.itens_resumo || '—'}</td>
+                  <td className="py-2 px-3 text-right tnum text-ink/60">{brl(l.total)}</td>
+                  <td className="py-2 px-3 text-right tnum text-ink/60">−{brl(l.desconto_valor)}</td>
+                  <td className="py-2 pl-3 text-right tnum font-medium">{brl(l.comissao_valor)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-6 border-t border-borda mt-3 pt-3 text-sm">
+            <div className="text-right">
+              <div className="text-ink/45 text-[11px] uppercase tracking-wide">Pares</div>
+              <div className="font-display font-semibold tnum">{num(totPares)}</div>
+            </div>
+            <div className="text-right">
+              <div className="text-ink/45 text-[11px] uppercase tracking-wide">Faturado</div>
+              <div className="font-display font-semibold tnum">{brl(totFat)}</div>
+            </div>
+            <div className="text-right">
+              <div className="text-ink/45 text-[11px] uppercase tracking-wide">Desconto dado</div>
+              <div className="font-display font-semibold tnum text-ink/60">−{brl(totDesc)}</div>
+            </div>
+            <div className="text-right">
+              <div className="text-ink/45 text-[11px] uppercase tracking-wide">Comissão a pagar</div>
+              <div className="font-display font-bold tnum">{brl(totCom)}</div>
+            </div>
+          </div>
+
+          <p className="text-xs text-ink/45 mt-3">
+            "Copiar resumo" monta o extrato pronto para mandar no WhatsApp do influenciador, com a
+            conta aberta pedido a pedido. Comissão sem extrato vira discussão.
+          </p>
+        </>
+      )}
     </Card>
   )
 }
