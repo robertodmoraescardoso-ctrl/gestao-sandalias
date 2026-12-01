@@ -13,7 +13,7 @@ const statusInfo = {
 }
 const VALIDAS = ['entregue', 'confirmado', 'pago_declarado']
 
-const CAMPOS = 'id, codigo, itens, total, cliente_nome, status, criado_em, forma_pagamento, parcelas, taxa_valor, valor_liquido, estoque_baixado'
+const CAMPOS = 'id, codigo, itens, total, cliente_nome, status, criado_em, forma_pagamento, parcelas, taxa_valor, valor_liquido, estoque_baixado, cupom, cupom_id, desconto_valor, comissao_valor'
 
 function dataHora(d) {
   if (!d) return '—'
@@ -27,6 +27,7 @@ export default function Vendas() {
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState(null)
   const [trocar, setTrocar] = useState(null)
+  const [cupomDe, setCupomDe] = useState(null)
 
   const carregar = () => {
     supabase.from('pedidos').select(CAMPOS)
@@ -105,6 +106,10 @@ export default function Vendas() {
                     </td>
                     <td className="py-2 px-3"><Badge tone={tone}>{label}</Badge></td>
                     <td className="py-2 pl-3 text-right whitespace-nowrap">
+                      <button type="button" onClick={() => setCupomDe(r)}
+                        className="text-xs font-medium text-ink/70 hover:text-ink px-2 py-1 rounded hover:bg-ink/5 mr-1">
+                        {r.cupom ? `Cupom ${r.cupom}` : 'Lançar cupom'}
+                      </button>
                       {(r.itens || []).length > 0 && (
                         <button type="button" onClick={() => setTrocar(r)}
                           className="text-xs font-medium text-ink/70 hover:text-ink px-2 py-1 rounded hover:bg-ink/5">
@@ -135,6 +140,12 @@ export default function Vendas() {
         <TrocarTamanho pedido={trocar} produtos={produtos}
           onClose={() => setTrocar(null)}
           onSaved={() => { setTrocar(null); carregar() }} />
+      )}
+
+      {cupomDe && (
+        <CupomDoPedido pedido={cupomDe}
+          onClose={() => setCupomDe(null)}
+          onSaved={() => { setCupomDe(null); carregar() }} />
       )}
     </Page>
   )
@@ -259,6 +270,103 @@ function TrocarTamanho({ pedido, produtos, onClose, onSaved }) {
           <Button variant="ghost" onClick={onClose}>Cancelar</Button>
           <Button onClick={confirmar} disabled={!prod || !novo || salvando}>
             {salvando ? 'Trocando…' : 'Confirmar troca'}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+
+/* Lançar ou tirar o cupom de um pedido que já existe — o cliente comprou por
+   indicação do influenciador e esqueceu de digitar o código.
+
+   Quem decide o que acontece é o banco, pela fn_cupom_pedido, e a regra é o
+   dinheiro: pedido ainda pendente recebe o desconto; pedido já pago recebe só
+   a comissão, porque o valor cheio já entrou na conta. */
+function CupomDoPedido({ pedido, onClose, onSaved }) {
+  const [cupons, setCupons] = useState([])
+  const [escolhido, setEscolhido] = useState(pedido.cupom || '')
+  const [salvando, setSalvando] = useState(false)
+  const [erro, setErro] = useState(null)
+
+  useEffect(() => {
+    supabase.from('cupons').select('codigo, influenciador, ativo').order('influenciador')
+      .then(({ data, error }) => {
+        if (error) setErro(error.message)
+        setCupons(data || [])
+      })
+  }, [])
+
+  const jaPago = pedido.status !== 'pendente'
+
+  const salvar = async () => {
+    setErro(null); setSalvando(true)
+    const { error } = await supabase.rpc('fn_cupom_pedido', {
+      p_pedido_id: pedido.id,
+      p_codigo: escolhido || null,
+    })
+    setSalvando(false)
+    if (error) {
+      const m = String(error.message || '')
+      if (m.includes('Could not find the function') || m.includes('PGRST202')) {
+        return setErro('A função de cupom retroativo ainda não existe no banco. Rode a migração 0010_cupom_retroativo.sql no SQL Editor.')
+      }
+      if (m.includes('CUPOM_NAO_EXISTE')) return setErro('Esse cupom não existe.')
+      if (m.includes('PEDIDO_NAO_ENCONTRADO')) return setErro('Pedido não encontrado. Atualize a página.')
+      return setErro(m)
+    }
+    onSaved()
+  }
+
+  return (
+    <Modal open onClose={onClose} title="Cupom do pedido" width="max-w-md">
+      <div className="space-y-3">
+        <div className="border border-borda rounded-md p-3 text-sm space-y-1">
+          <div className="flex justify-between"><span className="text-ink/50">Pedido</span><b>{pedido.codigo || pedido.id}</b></div>
+          <div className="flex justify-between"><span className="text-ink/50">Cliente</span><b>{pedido.cliente_nome || '—'}</b></div>
+          <div className="flex justify-between"><span className="text-ink/50">Total</span><b className="tnum">{brl(pedido.total)}</b></div>
+          {pedido.cupom && (
+            <div className="flex justify-between">
+              <span className="text-ink/50">Cupom atual</span>
+              <b>{pedido.cupom} · comissão {brl(pedido.comissao_valor)}</b>
+            </div>
+          )}
+        </div>
+
+        <Field label="Cupom">
+          <select className={inputCls} value={escolhido} onChange={(e) => setEscolhido(e.target.value)}>
+            <option value="">Nenhum (remover o cupom)</option>
+            {cupons.map((c) => (
+              <option key={c.codigo} value={c.codigo}>
+                {c.codigo} — {c.influenciador}{c.ativo ? '' : ' (desativado)'}
+              </option>
+            ))}
+          </select>
+        </Field>
+
+        <div className={'text-sm rounded-md p-3 ' + (jaPago ? 'bg-sand/15 text-[#8a6b1c]' : 'bg-ink/5 text-ink/70')}>
+          {jaPago ? (
+            <>
+              <b>Este pedido já foi pago.</b> O influenciador recebe a comissão, mas o cliente
+              continua tendo pago o valor cheio — o desconto não é aplicado para trás, senão o
+              faturamento do painel ficaria menor do que o dinheiro que entrou na conta.
+              Se quiser devolver a diferença, é por fora.
+            </>
+          ) : (
+            <>
+              <b>Este pedido ainda está pendente.</b> Como o cliente não pagou, o desconto é
+              aplicado e o total é recalculado junto com a comissão.
+            </>
+          )}
+        </div>
+
+        {erro && <div className="bg-alerta/10 text-alerta text-sm rounded-md p-3">{erro}</div>}
+
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+          <Button onClick={salvar} disabled={salvando}>
+            {salvando ? 'Salvando…' : escolhido ? 'Lançar cupom' : 'Remover cupom'}
           </Button>
         </div>
       </div>
