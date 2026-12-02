@@ -115,7 +115,13 @@ comment on view public.v_comissoes is
 --
 -- Copia da versao em producao. As unicas mudancas sao as marcadas com 0011.
 -- ---------------------------------------------------------------------------
-create or replace function public.fn_dashboard(p_inicio date, p_fim date)
+-- Regra 4 do CLAUDE.md: DROP antes do CREATE. Nao da para confiar que o nome
+-- dos parametros em producao e identico ao desta copia; se divergir, o
+-- "create or replace" falha com "cannot change name of input parameter".
+-- Os grants sao reaplicados no fim desta migracao.
+drop function if exists public.fn_dashboard(date, date);
+
+create function public.fn_dashboard(p_inicio date, p_fim date)
  returns json
  language plpgsql
  security definer
@@ -196,7 +202,9 @@ end $function$;
 -- ---------------------------------------------------------------------------
 -- 4. fn_sugestao_retirada — comissao em aberto fica reservada no caixa
 -- ---------------------------------------------------------------------------
-create or replace function public.fn_sugestao_retirada(p_pct_lucro numeric default 50, p_pct_reserva numeric default 15, p_saldo_real numeric default null::numeric)
+drop function if exists public.fn_sugestao_retirada(numeric, numeric, numeric);
+
+create function public.fn_sugestao_retirada(p_pct_lucro numeric default 50, p_pct_reserva numeric default 15, p_saldo_real numeric default null::numeric)
  returns json
  language plpgsql
  security definer
