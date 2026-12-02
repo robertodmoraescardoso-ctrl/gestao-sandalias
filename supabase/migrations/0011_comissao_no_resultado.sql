@@ -63,7 +63,13 @@ comment on table public.comissao_pagamentos is
 -- ---------------------------------------------------------------------------
 -- 2. v_comissoes agora separa devido, pago e em aberto
 -- ---------------------------------------------------------------------------
-create or replace view public.v_comissoes as
+-- Regra 4 do CLAUDE.md: trocar a lista de colunas de uma view exige DROP antes.
+-- "create or replace view" so aceita acrescentar coluna no fim; aqui as duas
+-- novas entram no meio, e o Postgres recusa com
+-- "cannot change name of view column".
+drop view if exists public.v_comissoes;
+
+create view public.v_comissoes as
 with venda as (
   select p.cupom_id,
          count(*)                           as pedidos,
