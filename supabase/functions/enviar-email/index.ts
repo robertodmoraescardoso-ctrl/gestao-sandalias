@@ -202,16 +202,29 @@ Deno.serve(async (req) => {
       : `Seu pedido ${p.codigo || p.id} foi entregue`
     const html = tipo === 'recibo' ? htmlRecibo(p) : htmlEntregue(p)
 
+    // O Google mostra a senha de app em quatro blocos separados por espaco
+    // ("abcd efgh ijkl mnop"). O SMTP nao aceita os espacos. Tirar aqui para
+    // que tanto faz como a senha foi colada no cadastro do segredo.
+    const gmailUser = (Deno.env.get('GMAIL_USER') ?? '').trim()
+    const gmailPass = (Deno.env.get('GMAIL_APP_PASSWORD') ?? '').replace(/\s/g, '')
+
+    if (!gmailUser || !gmailPass) {
+      throw new Error(
+        'Segredo faltando no projeto: cadastre GMAIL_USER e GMAIL_APP_PASSWORD ' +
+        'em Project Settings > Edge Functions > Secrets.'
+      )
+    }
+
     const smtp = new SMTPClient({
       connection: {
         hostname: 'smtp.gmail.com',
         port: 465,
         tls: true,
-        auth: { username: Deno.env.get('GMAIL_USER')!, password: Deno.env.get('GMAIL_APP_PASSWORD')! },
+        auth: { username: gmailUser, password: gmailPass },
       },
     })
     await smtp.send({
-      from: `${EMPRESA.nome} <${Deno.env.get('GMAIL_USER')}>`,
+      from: `${EMPRESA.nome} <${gmailUser}>`,
       to: p.cliente_email,
       subject: assunto,
       content: 'Seu cliente de e-mail não exibe HTML. Veja o pedido em beblue.shop.',
