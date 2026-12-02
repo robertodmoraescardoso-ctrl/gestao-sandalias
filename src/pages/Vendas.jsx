@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
-import { brl, num } from '../lib/format'
+import { brl, num, dataBR } from '../lib/format'
 import { Page, PageHeader, Card, Badge, Empty, Button, Field, inputCls } from '../components/ui'
 import Modal from '../components/Modal.jsx'
 
@@ -13,7 +13,7 @@ const statusInfo = {
 }
 const VALIDAS = ['entregue', 'confirmado', 'pago_declarado']
 
-const CAMPOS = 'id, codigo, itens, total, cliente_nome, status, criado_em, forma_pagamento, parcelas, taxa_valor, valor_liquido, estoque_baixado, cupom, cupom_id, desconto_valor, comissao_valor'
+const CAMPOS = 'id, codigo, itens, total, cliente_nome, status, criado_em, forma_pagamento, parcelas, taxa_valor, valor_liquido, estoque_baixado, cupom, cupom_id, desconto_valor, comissao_valor, previsao_entrega, cliente_email, modo_entrega'
 
 function dataHora(d) {
   if (!d) return '—'
@@ -28,6 +28,7 @@ export default function Vendas() {
   const [erro, setErro] = useState(null)
   const [trocar, setTrocar] = useState(null)
   const [cupomDe, setCupomDe] = useState(null)
+  const [statusDe, setStatusDe] = useState(null)
 
   const carregar = () => {
     supabase.from('pedidos').select(CAMPOS)
@@ -58,6 +59,18 @@ export default function Vendas() {
   // O que sobra depois da taxa da maquineta — é este número que vira receita.
   const liquido = (r) => Number(r.valor_liquido ?? r.total) || 0
 
+  /* Previsão gravada no pedido pelo banco, 3 dias úteis pulando feriado.
+     Fica vermelha quando passou do prazo e o pedido ainda não foi entregue. */
+  const previsao = (r) => {
+    if ((r.modo_entrega || 'entrega') === 'retirada') return <span className="text-ink/35">retirada</span>
+    if (!r.previsao_entrega) return <span className="text-ink/35">—</span>
+    const atrasado = r.status !== 'entregue' && r.status !== 'cancelado'
+      && new Date(r.previsao_entrega) < new Date(new Date().toDateString())
+    return <span className={atrasado ? 'text-alerta font-medium' : ''}>
+      {dataBR(r.previsao_entrega)}{atrasado && ' · atrasado'}
+    </span>
+  }
+
   const totalLiquido = visiveis.reduce((s, r) => s + liquido(r), 0)
   const totalTaxas = visiveis.reduce((s, r) => s + (Number(r.taxa_valor) || 0), 0)
 
@@ -84,6 +97,7 @@ export default function Vendas() {
                 <th className="py-2 pr-3">Data</th><th className="py-2 px-3">Código</th>
                 <th className="py-2 px-3">Cliente</th><th className="py-2 px-3">Itens</th>
                 <th className="py-2 px-3">Pago com</th>
+                <th className="py-2 px-3">Previsão</th>
                 <th className="py-2 px-3 text-right">Total</th>
                 <th className="py-2 px-3 text-right">Líquido</th><th className="py-2 px-3">Status</th>
                 <th className="py-2 pl-3"></th>
@@ -97,6 +111,7 @@ export default function Vendas() {
                     <td className="py-2 px-3">{r.cliente_nome || '—'}</td>
                     <td className="py-2 px-3 text-ink/60 max-w-[300px]">{itensResumo(r.itens)}</td>
                     <td className="py-2 px-3 text-ink/60 whitespace-nowrap">{comoPagou(r)}</td>
+                    <td className="py-2 px-3 text-ink/60 whitespace-nowrap">{previsao(r)}</td>
                     <td className="py-2 px-3 text-right tnum text-ink/60">{brl(r.total)}</td>
                     <td className="py-2 px-3 text-right tnum font-medium">
                       {brl(liquido(r))}
@@ -106,6 +121,10 @@ export default function Vendas() {
                     </td>
                     <td className="py-2 px-3"><Badge tone={tone}>{label}</Badge></td>
                     <td className="py-2 pl-3 text-right whitespace-nowrap">
+                      <button type="button" onClick={() => setStatusDe(r)}
+                        className="text-xs font-medium text-ink/70 hover:text-ink px-2 py-1 rounded hover:bg-ink/5 mr-1">
+                        Status
+                      </button>
                       <button type="button" onClick={() => setCupomDe(r)}
                         className="text-xs font-medium text-ink/70 hover:text-ink px-2 py-1 rounded hover:bg-ink/5 mr-1">
                         {r.cupom ? `Cupom ${r.cupom}` : 'Lançar cupom'}
@@ -140,6 +159,12 @@ export default function Vendas() {
         <TrocarTamanho pedido={trocar} produtos={produtos}
           onClose={() => setTrocar(null)}
           onSaved={() => { setTrocar(null); carregar() }} />
+      )}
+
+      {statusDe && (
+        <MudarStatus pedido={statusDe}
+          onClose={() => setStatusDe(null)}
+          onSaved={() => { setStatusDe(null); carregar() }} />
       )}
 
       {cupomDe && (
@@ -367,6 +392,125 @@ function CupomDoPedido({ pedido, onClose, onSaved }) {
           <Button variant="ghost" onClick={onClose}>Cancelar</Button>
           <Button onClick={salvar} disabled={salvando}>
             {salvando ? 'Salvando…' : escolhido ? 'Lançar cupom' : 'Remover cupom'}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+
+/* Mudanca de status, com o e-mail do cliente saindo junto.
+
+   So dois status disparam e-mail, escolha do Roberto em 02/12:
+     confirmado -> recibo da compra
+     entregue   -> aviso de que chegou
+
+   O recibo sai em "confirmado" e nao em "pago_declarado" de proposito:
+   pago_declarado e o cliente dizendo que pagou, nao o dinheiro na conta.
+   Recibo de pagamento que nao entrou e problema. */
+const STATUS = [
+  ['pendente',       'Pendente',       'Cliente chegou no Pix e ainda não pagou'],
+  ['pago_declarado', 'Pago declarado', 'Cliente diz que pagou. Confira o Pix antes de confirmar'],
+  ['confirmado',     'Confirmado',     'Dinheiro na conta. Dispara o recibo por e-mail'],
+  ['enviado',        'Saiu para entrega', 'A caminho do cliente'],
+  ['entregue',       'Entregue',       'Na mão do cliente. Dispara o aviso por e-mail'],
+  ['cancelado',      'Cancelado',      'Devolve o estoque'],
+]
+const DISPARA_EMAIL = { confirmado: 'recibo', entregue: 'entregue' }
+
+function MudarStatus({ pedido, onClose, onSaved }) {
+  const [novo, setNovo] = useState(pedido.status)
+  const [enviarEmail, setEnviarEmail] = useState(true)
+  const [salvando, setSalvando] = useState(false)
+  const [erro, setErro] = useState(null)
+  const [aviso, setAviso] = useState(null)
+
+  const tipoEmail = DISPARA_EMAIL[novo]
+  const mudou = novo !== pedido.status
+  const temEmail = Boolean(pedido.cliente_email)
+
+  const salvar = async () => {
+    setErro(null); setAviso(null); setSalvando(true)
+
+    if (mudou) {
+      const { error } = await supabase.from('pedidos').update({ status: novo }).eq('id', pedido.id)
+      if (error) { setSalvando(false); return setErro(error.message) }
+    }
+
+    /* O e-mail sai depois do status gravado. Se ele falhar, a mudança de
+       status continua valendo — o pedido é a verdade, o e-mail é o aviso. */
+    if (tipoEmail && enviarEmail && temEmail) {
+      const { data, error } = await supabase.functions.invoke('enviar-email', {
+        body: { pedido_id: pedido.id, tipo: tipoEmail },
+      })
+      if (error || (data && data.ok === false)) {
+        setSalvando(false)
+        const m = (data && data.erro) || (error && error.message) || 'falha desconhecida'
+        return setAviso(`Status salvo, mas o e-mail não saiu: ${m}. Veja em Cupons > histórico ou tente de novo.`)
+      }
+    }
+
+    setSalvando(false)
+    onSaved()
+  }
+
+  return (
+    <Modal open onClose={onClose} title="Status do pedido" width="max-w-md">
+      <div className="space-y-3">
+        <div className="border border-borda rounded-md p-3 text-sm space-y-1">
+          <div className="flex justify-between"><span className="text-ink/50">Pedido</span><b>{pedido.codigo || pedido.id}</b></div>
+          <div className="flex justify-between"><span className="text-ink/50">Cliente</span><b>{pedido.cliente_nome || '—'}</b></div>
+          <div className="flex justify-between">
+            <span className="text-ink/50">E-mail</span>
+            <b className={temEmail ? '' : 'text-alerta'}>{pedido.cliente_email || 'não informado'}</b>
+          </div>
+          {pedido.previsao_entrega && (
+            <div className="flex justify-between">
+              <span className="text-ink/50">Previsão</span><b>{dataBR(pedido.previsao_entrega)}</b>
+            </div>
+          )}
+        </div>
+
+        <Field label="Status">
+          <select className={inputCls} value={novo} onChange={(e) => setNovo(e.target.value)}>
+            {STATUS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </Field>
+        <p className="text-xs text-ink/50 -mt-1">
+          {(STATUS.find(([v]) => v === novo) || [])[2]}
+        </p>
+
+        {tipoEmail && (
+          temEmail ? (
+            <label className="flex items-start gap-2 text-sm bg-ink/5 rounded-md p-3 cursor-pointer">
+              <input type="checkbox" className="mt-0.5" checked={enviarEmail}
+                onChange={(e) => setEnviarEmail(e.target.checked)} />
+              <span>
+                Enviar <b>{tipoEmail === 'recibo' ? 'o recibo' : 'o aviso de entrega'}</b> para {pedido.cliente_email}.
+                {tipoEmail === 'recibo' && <> Só marque depois de conferir o Pix na conta.</>}
+              </span>
+            </label>
+          ) : (
+            <div className="bg-sand/15 text-[#8a6b1c] text-sm rounded-md p-3">
+              Este pedido não tem e-mail do cliente, então nenhum aviso será enviado.
+            </div>
+          )
+        )}
+
+        {novo === 'cancelado' && pedido.estoque_baixado && (
+          <div className="bg-sand/15 text-[#8a6b1c] text-sm rounded-md p-3">
+            Cancelar devolve as peças ao estoque automaticamente.
+          </div>
+        )}
+
+        {aviso && <div className="bg-sand/15 text-[#8a6b1c] text-sm rounded-md p-3">{aviso}</div>}
+        {erro && <div className="bg-alerta/10 text-alerta text-sm rounded-md p-3">{erro}</div>}
+
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+          <Button onClick={salvar} disabled={salvando || (!mudou && !tipoEmail)}>
+            {salvando ? 'Salvando…' : mudou ? 'Salvar' : 'Reenviar e-mail'}
           </Button>
         </div>
       </div>
