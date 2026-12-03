@@ -72,6 +72,22 @@ const rodape = (fiscal: boolean) => `
   </div>` : ''}
 </td></tr>`
 
+/* Tira o espaco do fim de cada linha e descarta linha vazia.
+
+   Por que isso importa: o denomailer 1.6.0 codifica o corpo em
+   quoted-printable e, antes do passe principal, troca "espaco + quebra de
+   linha" pelo TEXTO "=20". O passe seguinte converte todo "=" em "=3d" —
+   inclusive o "=" que ele mesmo acabou de inserir. O resultado chega como
+   "=3d20", o cliente de e-mail decodifica o "=3d" de volta para "=", e o
+   cliente ve "=20" escrito no meio do recibo.
+
+   Dentro do template isso acontece nas linhas condicionais: quando o pedido
+   nao tem cupom, "${cond ? linha(...) : ''}" deixa so a indentacao, e a
+   linha passa a terminar em espaco. Limpar o HTML antes de enviar resolve
+   sem depender de correcao na biblioteca. */
+const limparHtml = (h: string) =>
+  h.split('\n').map((l) => l.replace(/[ \t]+$/, '')).filter((l) => l !== '').join('\n')
+
 const moldura = (miolo: string, fiscal: boolean) => `<!doctype html>
 <html><body style="margin:0;padding:0;background:#f4f1ec">
 <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f1ec;padding:24px 12px"><tr><td align="center">
@@ -312,7 +328,7 @@ Deno.serve(async (req) => {
       to: p.cliente_email,
       subject: assunto,
       content: 'Seu cliente de e-mail não exibe HTML. Veja o pedido em beblue.shop.',
-      html,
+      html: limparHtml(html),
     })
     await smtp.close()
 
