@@ -1,8 +1,21 @@
 # Passo a passo — ligar o e-mail para o cliente
 
+> **09/12/2026, 14h40 — os Passos 1 e 2 estao FEITOS.** Conferidos de fora,
+> nao por palpite:
+>
+> | O que | Como foi conferido | Resultado |
+> |---|---|---|
+> | Migracao 0013 | `pg_get_constraintdef` no SQL Editor | `CHECK (tipo = ANY (ARRAY['recebido','recibo','entregue']))` |
+> | Funcao publicada | chamada direta, sem pedido_id | `{"ok":false,"versao":2,...}` |
+> | Protecao da funcao | aviso de entrega disparado de fora do painel | `NAO_AUTORIZADO`, recusado |
+> | Loja no ar | arquivo lido em beblue.shop | portao de versao presente |
+>
+> **A automacao esta ligada.** Falta so o Passo 3 (compra de teste).
+>
+> Os Passos 1 e 2 abaixo ficam como registro. Nao precisa refazer.
+
 Estado conferido em 09/12/2026. O painel na Vercel ja esta atualizado e a
-loja ja esta no ar. Falta so o que esta aqui: **dois passos no Supabase, na
-ordem**. Nenhum dos dois eu consigo fazer daqui (veja o fim do arquivo).
+loja ja esta no ar.
 
 > **A loja ja esta segura mesmo sem esses dois passos.** Ela pergunta a
 > versao da funcao antes de pedir o aviso de compra, e enquanto a funcao
