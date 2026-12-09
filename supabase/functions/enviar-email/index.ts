@@ -249,6 +249,12 @@ function htmlEntregue(p: any) {
    O handle e publico (ja aparece no JavaScript da loja), entao fica aqui
    mesmo. Pode ser trocado pelo segredo INFINITEPAY_HANDLE sem mexer no
    codigo. */
+/* Versao do contrato desta funcao. A loja pergunta antes de disparar o aviso
+   de pedido recebido: a versao 1 nao conhece esse tipo e trataria como
+   recibo, mandando um comprovante de pagamento para quem ainda nao pagou.
+   Enquanto a versao publicada for a 1, a loja fica quieta sozinha. */
+const VERSAO = 2
+
 const IP_HANDLE = Deno.env.get('INFINITEPAY_HANDLE') || 'roberto-moraes-4bh'
 
 async function pagamentoConfirmadoNaInfinitePay(p: any): Promise<boolean> {
@@ -322,7 +328,7 @@ Deno.serve(async (req) => {
        do "Confirmado" que o Roberto marca depois. Se o automatico falhou, nao
        ha registro "enviado" e o do painel sai normalmente. */
     if (tipo === 'recibo' && await jaSaiu('recibo')) {
-      return new Response(JSON.stringify({ ok: true, pulado: 'JA_ENVIADO' }),
+      return new Response(JSON.stringify({ ok: true, versao: VERSAO, pulado: 'JA_ENVIADO' }),
         { headers: { ...cors, 'Content-Type': 'application/json' } })
     }
 
@@ -388,7 +394,7 @@ Deno.serve(async (req) => {
       pedido_id, tipo, destino: p.cliente_email, assunto, status: 'enviado',
     })
 
-    return new Response(JSON.stringify({ ok: true, destino: p.cliente_email }),
+    return new Response(JSON.stringify({ ok: true, versao: VERSAO, destino: p.cliente_email }),
       { headers: { ...cors, 'Content-Type': 'application/json' } })
 
   } catch (e) {
@@ -399,7 +405,7 @@ Deno.serve(async (req) => {
         pedido_id, tipo, destino: 'desconhecido', status: 'erro', erro: msg.slice(0, 500),
       }).catch(() => {})
     }
-    return new Response(JSON.stringify({ ok: false, erro: msg }),
+    return new Response(JSON.stringify({ ok: false, versao: VERSAO, erro: msg }),
       { status: 400, headers: { ...cors, 'Content-Type': 'application/json' } })
   }
 })
