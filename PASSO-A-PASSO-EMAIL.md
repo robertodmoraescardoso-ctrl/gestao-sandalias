@@ -66,7 +66,18 @@ https://supabase.com/dashboard/project/czocwpxhdztdoslmaajg/functions
 
 **2d.** Vai na aba **Code**, ou nos tres pontinhos e **Edit function**
 
-**2e.** Apaga tudo o que esta la, `Ctrl+V` o codigo novo, e clica em **Deploy**
+**2e.** **Clique uma vez dentro da area do codigo** antes do `Ctrl+A`. Sem
+isso o `Ctrl+A` seleciona a pagina do navegador, o `Delete` nao apaga nada e
+o `Ctrl+V` so acrescenta — o arquivo fica duplicado e a funcao nem sobe
+("Identifier 'createClient' has already been declared"). Ja aconteceu uma vez.
+
+**2f.** `Ctrl+A` (o texto tem de ficar marcado em azul), `Delete` (o editor
+tem de ficar vazio, so a linha 1), `Ctrl+V`
+
+**2g.** Role ate o fim e confira: a ultima linha tem de ser **425**. Se
+aparecer o dobro disso, duplicou — repita o 2f.
+
+**2h.** **Deploy**
 
 > **Faca o Passo 1 antes deste.** A funcao nova grava o tipo `recebido` na
 > tabela `emails_enviados`. Sem a migracao, esse insert bate na restricao
