@@ -241,6 +241,36 @@ function htmlEntregue(p: any) {
   return moldura(miolo, false)
 }
 
+/* A loja pode pedir o recibo, mas pedir nao basta: esta funcao confere o
+   pagamento direto com a InfinitePay, usando order_nsu, transaction_nsu e
+   slug que a confirmar_pagamento_online gravou no proprio pedido. O
+   navegador manda so o id; nao existe campo que o cliente possa forjar.
+
+   O handle e publico (ja aparece no JavaScript da loja), entao fica aqui
+   mesmo. Pode ser trocado pelo segredo INFINITEPAY_HANDLE sem mexer no
+   codigo. */
+const IP_HANDLE = Deno.env.get('INFINITEPAY_HANDLE') || 'roberto-moraes-4bh'
+
+async function pagamentoConfirmadoNaInfinitePay(p: any): Promise<boolean> {
+  try {
+    const resp = await fetch('https://api.checkout.infinitepay.io/payment_check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        handle: IP_HANDLE,
+        order_nsu: p.codigo,
+        transaction_nsu: p.ip_transaction_nsu,
+        slug: p.ip_slug,
+      }),
+    })
+    if (!resp.ok) return false
+    const d = await resp.json().catch(() => ({}))
+    return Boolean(d.paid)
+  } catch (_) {
+    return false
+  }
+}
+
 Deno.serve(async (req) => {
   const cors = {
     'Access-Control-Allow-Origin': '*',
@@ -272,22 +302,44 @@ Deno.serve(async (req) => {
       doPainel = Boolean(data?.user)
     } catch (_) { doPainel = false }
 
-    // Sem sessao do painel, so o aviso de pedido recebido.
-    if (!doPainel && tipo !== 'recebido') throw new Error('NAO_AUTORIZADO')
+    // Sem sessao do painel, so "recebido" e "recibo" — cada um com sua prova.
+    if (!doPainel && tipo !== 'recebido' && tipo !== 'recibo') {
+      throw new Error('NAO_AUTORIZADO')
+    }
 
     const { data: p, error } = await db.from('pedidos').select('*').eq('id', pedido_id).single()
     if (error) throw error
 
-    if (!doPainel) {
-      // ...e so para pedido recem-criado, senao vira ferramenta de spam.
-      const idadeMin = (Date.now() - new Date(p.criado_em).getTime()) / 60000
-      if (!(idadeMin >= 0 && idadeMin <= 30)) throw new Error('NAO_AUTORIZADO')
-
-      // ...e so uma vez por pedido.
+    const jaSaiu = async (t: string) => {
       const { count } = await db.from('emails_enviados')
         .select('id', { count: 'exact', head: true })
-        .eq('pedido_id', pedido_id).eq('tipo', 'recebido').eq('status', 'enviado')
-      if ((count || 0) > 0) throw new Error('JA_ENVIADO')
+        .eq('pedido_id', pedido_id).eq('tipo', t).eq('status', 'enviado')
+      return (count || 0) > 0
+    }
+
+    /* Recibo so sai uma vez, e a regra vale para o painel tambem. Sem isso o
+       cliente receberia dois: o automatico, quando a InfinitePay aprova, e o
+       do "Confirmado" que o Roberto marca depois. Se o automatico falhou, nao
+       ha registro "enviado" e o do painel sai normalmente. */
+    if (tipo === 'recibo' && await jaSaiu('recibo')) {
+      return new Response(JSON.stringify({ ok: true, pulado: 'JA_ENVIADO' }),
+        { headers: { ...cors, 'Content-Type': 'application/json' } })
+    }
+
+    if (!doPainel && tipo === 'recebido') {
+      // So para pedido recem-criado, senao vira ferramenta de spam.
+      const idadeMin = (Date.now() - new Date(p.criado_em).getTime()) / 60000
+      if (!(idadeMin >= 0 && idadeMin <= 30)) throw new Error('NAO_AUTORIZADO')
+      if (await jaSaiu('recebido')) throw new Error('JA_ENVIADO')
+    }
+
+    if (!doPainel && tipo === 'recibo') {
+      // O pedido precisa ter passado pela InfinitePay...
+      if (!p.ip_transaction_nsu || !p.ip_slug) throw new Error('NAO_AUTORIZADO')
+      // ...e a InfinitePay precisa confirmar que o dinheiro entrou.
+      if (!await pagamentoConfirmadoNaInfinitePay(p)) {
+        throw new Error('PAGAMENTO_NAO_CONFIRMADO')
+      }
     }
 
     if (!p.cliente_email) throw new Error('Pedido sem e-mail do cliente')
