@@ -399,11 +399,25 @@ Deno.serve(async (req) => {
 
   } catch (e) {
     const msg = String(e?.message || e)
-    // registra a falha para dar para ver e reenviar depois
+
+    /* Registra a falha para dar para ver e reenviar depois.
+
+       O try aqui dentro nao e preciosismo. O objeto que o supabase-js devolve
+       NAO e uma Promise de verdade: ele tem .then e nao tem .catch. Chamar
+       .catch nele levanta "TypeError: .catch is not a function" DENTRO do
+       catch, onde ninguem mais pega, e o worker inteiro morre. O Supabase
+       responde "Internal Server Error" (HTTP 500), sem JSON e sem registro.
+       Era o que acontecia com qualquer erro: senha de Gmail errada, pedido
+       inexistente, NAO_AUTORIZADO. A tabela emails_enviados nunca recebia a
+       linha de erro e o painel so sabia dizer "falha desconhecida". */
     if (pedido_id) {
-      await db.from('emails_enviados').insert({
-        pedido_id, tipo, destino: 'desconhecido', status: 'erro', erro: msg.slice(0, 500),
-      }).catch(() => {})
+      try {
+        await db.from('emails_enviados').insert({
+          pedido_id, tipo, destino: 'desconhecido', status: 'erro', erro: msg.slice(0, 500),
+        })
+      } catch (_) {
+        // registrar a falha nao pode virar uma segunda falha
+      }
     }
     return new Response(JSON.stringify({ ok: false, versao: VERSAO, erro: msg }),
       { status: 400, headers: { ...cors, 'Content-Type': 'application/json' } })
