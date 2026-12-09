@@ -1,7 +1,17 @@
 # Passo a passo — ligar o e-mail para o cliente
 
-Estado conferido em 03/12/2026. O painel na Vercel ja esta atualizado e a
-loja ja esta no ar. Falta so o que esta aqui.
+Estado conferido em 09/12/2026. O painel na Vercel ja esta atualizado e a
+loja ja esta no ar. Falta so o que esta aqui: **dois passos no Supabase, na
+ordem**. Nenhum dos dois eu consigo fazer daqui (veja o fim do arquivo).
+
+> **A loja ja esta segura mesmo sem esses dois passos.** Ela pergunta a
+> versao da funcao antes de pedir o aviso de compra, e enquanto a funcao
+> publicada for a antiga ela nao pede nada. Ou seja: ninguem vai receber
+> comprovante antes de pagar, e nao ha pressa. O que falta e so **ligar** o
+> aviso de compra, nao consertar nada quebrado.
+>
+> No instante em que voce fizer o Passo 2, a automacao liga sozinha. Nao
+> precisa mexer na loja depois, nem me chamar.
 
 > **O problema nunca foi o Gmail.** O pedido de teste BB04954644 (id 182) foi
 > para o status **Cancelado**, que nao dispara e-mail. A tabela de tentativas
@@ -57,6 +67,10 @@ https://supabase.com/dashboard/project/czocwpxhdztdoslmaajg/functions
 **2d.** Vai na aba **Code**, ou nos tres pontinhos e **Edit function**
 
 **2e.** Apaga tudo o que esta la, `Ctrl+V` o codigo novo, e clica em **Deploy**
+
+> **Faca o Passo 1 antes deste.** A funcao nova grava o tipo `recebido` na
+> tabela `emails_enviados`. Sem a migracao, esse insert bate na restricao
+> antiga e o e-mail falha.
 
 ---
 
@@ -145,3 +159,26 @@ Manda o print da linha de erro que eu resolvo.
 | Senha de app do Google | https://myaccount.google.com/apppasswords |
 | Loja | https://beblue.shop |
 | Painel | https://gestao-sandalias.vercel.app |
+
+
+---
+
+## Por que eu nao fiz isso para voce
+
+Voce pediu para eu fazer tudo. Tentei pelos tres caminhos que existem e os
+tres estao fechados nesta sessao:
+
+| Caminho | O que acontece |
+|---|---|
+| Conector do Supabase | Autorizado na organizacao errada (a "Beblue" que a integracao do Vercel criou). Lista **zero** projetos, nao enxerga o `czocwpxhdztdoslmaajg`. |
+| Token da API do Supabase | Foi salvo, mas o proxy nao injeta o cabecalho. A API responde 401 em toda chamada. |
+| Seu computador (Remote Control) | Nenhuma das tres pastas do RANIN-04 pode ser usada por uma sessao na nuvem, e nenhuma delas e a do Beblue. |
+
+Codigo eu publico sozinho (os dois repositorios estao atualizados no
+GitHub). Banco e Edge Function do Supabase, nao.
+
+**Se quiser que eu passe a fazer esses dois tipos de passo sozinho**, da
+para resolver de uma vez: reconecte o conector do Supabase escolhendo, na
+tela de autorizacao, a organizacao que **realmente tem** o projeto Beblue —
+nao a `vercel_icfg_...`. Feito isso, migracao e deploy de funcao passam a
+ser minha parte, e voce para de colar codigo no navegador.
