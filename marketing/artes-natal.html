@@ -294,6 +294,7 @@ function contaPalavras(st){
 }
 
 const grade = document.getElementById('grade');
+window.BEBLUE = { artes: {} };
 
 ARTES.forEach(a => {
   const st = { fina:a.fina, forte:a.forte, rodape:a.rodape, canto:a.canto,
@@ -392,6 +393,21 @@ ARTES.forEach(a => {
     document.body.appendChild(l); l.click(); l.remove();
   });
 
+  window.BEBLUE.artes[a.id] = {
+    estado: st, canvas: cv,
+    /* Recebe a foto por URL ou data: e redesenha. Devolve uma promessa para
+       quem precisa esperar o desenho sair pronto. */
+    porUrl(src){
+      return new Promise((ok, erro) => {
+        const im = new Image();
+        im.onload = () => { st.img = im; st.zoom = 1; st.dx = 0; st.dy = 0;
+                            zb.classList.add('on'); br.disabled = false; pinta(); ok(true); };
+        im.onerror = () => erro(new Error('não carregou ' + src));
+        im.src = src;
+      });
+    },
+    redesenha: pinta
+  };
   pinta();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(pinta);
 });
