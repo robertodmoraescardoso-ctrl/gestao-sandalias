@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Artes de Natal — Beblue</title>
+<title>Artes de Natal</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600&display=swap">
@@ -103,6 +103,17 @@
 /* Percentual do cupom. Fica aqui em cima porque aparece em quatro artes:
    trocar em um lugar so evita arte anunciando um desconto e a loja cobrando outro. */
 const CUPOM_PCT = '15% OFF';
+
+/* Onde a pagina salva o PNG.
+   Aberta direto no navegador (arquivo no seu computador), o <a download>
+   resolve sozinho. Publicada como artefato na claude.ai, o navegador bloqueia
+   esse caminho e quem grava o arquivo e a plataforma, que pergunta ao
+   visitante antes. Os dois existem porque o mesmo arquivo serve nos dois
+   lugares. Resolve uma vez so, no comeco, e pode demorar: por isso e promessa
+   e nunca trava o desenho da pagina. */
+const SALVADOR = (window.claude && window.claude.use)
+  ? window.claude.use('downloads').catch(() => null)
+  : Promise.resolve(null);
 
 const C = { creme:'#efe3d9', navy:'#021033', royal:'#012a9e', vivo:'#0047e9',
             linha:'#dccfc1', apoio:'#5a5f72', branco:'#ffffff' };
@@ -390,9 +401,27 @@ ARTES.forEach(a => {
   cv.addEventListener('pointerup', solta);
   cv.addEventListener('pointercancel', solta);
 
-  cart.querySelector(`#bd-${a.id}`).addEventListener('click', () => {
+  const bt = cart.querySelector(`#bd-${a.id}`);
+  const recado = (txt) => { const antes = bt.textContent; bt.textContent = txt;
+                            setTimeout(() => { bt.textContent = antes; }, 2600); };
+
+  bt.addEventListener('click', async () => {
+    const nome = `beblue-natal-${a.id}.png`;
+    const plat = await SALVADOR;
+
+    if (plat) {
+      const blob = await new Promise(ok => cv.toBlob(ok, 'image/png'));
+      try { await plat.save({ filename: nome, data: blob }); }
+      catch (e) {
+        /* Recusar nao e erro: o visitante clicou em nao e pronto. */
+        if (e && e.code === 'declined') return;
+        recado('Não deu para salvar');
+      }
+      return;
+    }
+
     const l = document.createElement('a');
-    l.download = `beblue-natal-${a.id}.png`;
+    l.download = nome;
     l.href = cv.toDataURL('image/png');
     document.body.appendChild(l); l.click(); l.remove();
   });
@@ -414,6 +443,15 @@ ARTES.forEach(a => {
   };
   pinta();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(pinta);
+});
+
+/* Abre ja com as fotos que estao publicadas, quando a pasta fotos/ esta do
+   lado do arquivo. E o caso do artefato na claude.ai. Aberto solto no seu
+   computador a pasta nao vem junto, cada arte comeca vazia e voce escolhe a
+   foto no botao. Falhar aqui e o normal nesse caso, nao e erro: por isso o
+   catch vazio. */
+Object.keys(window.BEBLUE.artes).forEach(id => {
+  window.BEBLUE.artes[id].porUrl('fotos/' + id + '.jpg').catch(() => {});
 });
 </script>
 </body>
