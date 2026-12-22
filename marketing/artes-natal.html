@@ -93,13 +93,17 @@
   <p>Falta pouco e ainda dá tempo.<br><br>
      Fecho pedido até 24/12 e entrego em Recife no mesmo dia. Depois do Natal vem o verão, e sandália
      é daquele presente que a pessoa calça no dia seguinte e usa até março.<br><br>
-     Cupom NATAL: 20% de desconto até 25/12.<br>
+     Cupom NATAL: 15% de desconto até 25/12.<br>
      A partir de R$ 49,90, grades 35-36 ao 43-44.<br>
      Link na bio ou chama no 81 97342-5000.<br><br>
      #natal #presentedenatal #recife #sandalias #verao2027</p>
 </div>
 
 <script>
+/* Percentual do cupom. Fica aqui em cima porque aparece em quatro artes:
+   trocar em um lugar so evita arte anunciando um desconto e a loja cobrando outro. */
+const CUPOM_PCT = '15% OFF';
+
 const C = { creme:'#efe3d9', navy:'#021033', royal:'#012a9e', vivo:'#0047e9',
             linha:'#dccfc1', apoio:'#5a5f72', branco:'#ffffff' };
 
@@ -224,7 +228,7 @@ function desenha(cv, a, st){
     const wRot = largura(ctx, 'CUPOM', 4);
     ctx.font = `800 ${p.cod}px Archivo, sans-serif`;
     const wCod = ctx.measureText('NATAL').width + 2 * 4;
-    const wPct = ctx.measureText('20% OFF').width + 1 * 6;
+    const wPct = ctx.measureText(CUPOM_PCT).width + 1 * 6;
     const wSelo = p.pad * 2 + wRot + p.gap + wCod + p.gap + wPct;
     const hSelo = m.seloAlt;
     ctx.fillStyle = t.selo.fundo;
@@ -238,7 +242,7 @@ function desenha(cv, a, st){
     ctx.font = `800 ${p.cod}px Archivo, sans-serif`;
     escreve(ctx, 'NATAL', sx, base, 2); sx += wCod + p.gap;
     ctx.fillStyle = t.selo.pct;
-    escreve(ctx, '20% OFF', sx, base, 1);
+    escreve(ctx, CUPOM_PCT, sx, base, 1);
     y += hSelo + m.vao;
   }
 
