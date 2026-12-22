@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Artes de Natal — Beblue</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600&display=swap">
+<style>
+  :root{
+    --creme:#efe3d9; --creme-claro:#f3e9e3; --navy:#021033; --royal:#012a9e;
+    --vivo:#0047e9; --linha:#dccfc1; --apoio:#5a5f72; --branco:#fff;
+    --fundo:#f6f2ee; --cartao:#fff; --borda:#e2d9d1;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--fundo);color:var(--navy);
+       font-family:Inter,system-ui,-apple-system,sans-serif;line-height:1.5}
+  header{background:var(--navy);color:var(--creme);padding:28px 20px 30px}
+  .env{max-width:1180px;margin:0 auto}
+  header h1{font-family:Archivo,sans-serif;font-weight:800;font-size:26px;
+            letter-spacing:5px;margin:0 0 6px;color:#fff}
+  header p{margin:0;font-size:14px;color:var(--linha);max-width:70ch}
+  header b{color:#fff}
+  .aviso{background:#fff6e5;border-bottom:1px solid #f0dfbd;padding:14px 20px;font-size:13.5px;color:#5c4813}
+  main{max-width:1180px;margin:0 auto;padding:24px 20px 60px;
+       display:grid;gap:26px;grid-template-columns:repeat(auto-fill,minmax(330px,1fr))}
+  .arte{background:var(--cartao);border:1px solid var(--borda);border-radius:12px;
+        overflow:hidden;display:flex;flex-direction:column}
+  .arte h2{font-family:Archivo,sans-serif;font-size:13px;font-weight:700;letter-spacing:1.4px;
+           text-transform:uppercase;margin:0;padding:13px 16px;border-bottom:1px solid var(--borda);
+           color:var(--royal);background:#fbf8f5;min-height:52px;display:flex;align-items:center}
+  .tela{background:#ded3ca;padding:14px;display:flex;justify-content:center}
+  canvas{width:100%;height:auto;display:block;border-radius:3px;cursor:grab;
+         box-shadow:0 2px 10px rgba(2,16,51,.16)}
+  canvas.pegando{cursor:grabbing}
+  .ctrl{padding:14px 16px 16px;display:flex;flex-direction:column;gap:11px;flex:1}
+  label{font-size:11px;font-weight:600;letter-spacing:.7px;text-transform:uppercase;
+        color:var(--apoio);display:block;margin-bottom:4px}
+  input[type=text],textarea{width:100%;font:inherit;font-size:13.5px;padding:7px 9px;
+        border:1px solid var(--borda);border-radius:6px;background:#fff;color:var(--navy);resize:vertical}
+  textarea{min-height:52px}
+  input:focus,textarea:focus{outline:2px solid var(--vivo);outline-offset:-1px;border-color:transparent}
+  .linha{display:flex;gap:8px;align-items:center}
+  button{font:inherit;font-size:13.5px;font-weight:600;border-radius:7px;cursor:pointer;
+         border:1px solid var(--borda);background:#fff;color:var(--navy);padding:8px 12px}
+  button:hover{background:#f4efea}
+  button.forte{background:var(--vivo);border-color:var(--vivo);color:#fff;flex:1}
+  button.forte:hover{background:var(--royal)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  input[type=range]{flex:1;accent-color:var(--vivo)}
+  .zoom{display:none;gap:8px;align-items:center;font-size:12px;color:var(--apoio)}
+  .zoom.on{display:flex}
+  .palavras{font-size:12px;color:var(--apoio)}
+  .palavras.estourou{color:#9b1c1c;font-weight:600}
+  .rodape{max-width:1180px;margin:0 auto;padding:0 20px 60px;font-size:13.5px;color:var(--apoio)}
+  .rodape h3{font-size:14px;color:var(--navy);margin:0 0 6px}
+  .rodape ol{margin:0 0 18px;padding-left:20px}
+  .rodape li{margin-bottom:5px}
+  @media (max-width:420px){ main{grid-template-columns:1fr;padding:18px 14px 40px} }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="env">
+    <h1>BEBLUE</h1>
+    <p>Artes de Natal. Escolha a foto, arraste para enquadrar, ajuste o zoom e baixe o PNG
+       no tamanho exato do Instagram. <b>Carrossel 1080 × 1350</b>, <b>stories 1080 × 1920</b>.
+       O texto também dá para mudar, mas o sistema de design manda ficar em até 25 palavras por arte.</p>
+  </div>
+</header>
+
+<div class="aviso">
+  <div class="env">
+    Abra este arquivo com o Chrome (clique duas vezes nele). Deixe a internet ligada na primeira vez:
+    as fontes Archivo e Inter vêm do Google. O logotipo sai escrito em tipografia — aplique o seu logo
+    real por cima antes de postar, ou me mande o arquivo do logo que eu troco.
+  </div>
+</div>
+
+<main id="grade"></main>
+
+<div class="rodape">
+  <h3>Ordem do carrossel</h3>
+  <ol>
+    <li>Ainda dá tempo (foto na árvore)</li>
+    <li>Garanta o seu (foto do presente embrulhado)</li>
+    <li>O verão está chegando (foto na praia)</li>
+    <li>Um presente que se usa (foto do par no fundo branco)</li>
+  </ol>
+  <h3>Legenda</h3>
+  <p>Falta pouco e ainda dá tempo.<br><br>
+     Fecho pedido até 24/12 e entrego em Recife no mesmo dia. Depois do Natal vem o verão, e sandália
+     é daquele presente que a pessoa calça no dia seguinte e usa até março.<br><br>
+     Cupom NATAL: 20% de desconto até 25/12.<br>
+     A partir de R$ 49,90, grades 35-36 ao 43-44.<br>
+     Link na bio ou chama no 81 97342-5000.<br><br>
+     #natal #presentedenatal #recife #sandalias #verao2027</p>
+</div>
+
+<script>
+const C = { creme:'#efe3d9', navy:'#021033', royal:'#012a9e', vivo:'#0047e9',
+            linha:'#dccfc1', apoio:'#5a5f72', branco:'#ffffff' };
+
+/* Tema claro = fundo creme, barras azul-royal. Tema escuro = fundo navy, barras creme.
+   Azul sobre azul e proibido pelo sistema de design, entao no tema escuro o grifo e
+   a chamada saem em creme e branco, nunca em azul. */
+const TEMA = {
+  claro: { fundo:C.creme, barra:C.royal, logo:C.navy, tag:C.apoio, fina:C.royal,
+           forte:C.navy, grifo:C.vivo, texto:C.navy, destaque:C.royal,
+           selo:{ fundo:C.navy, rotulo:C.linha, cod:'#ffffff', pct:C.creme } },
+  escuro:{ fundo:C.navy, barra:C.creme, logo:C.creme, tag:C.linha, fina:C.linha,
+           forte:'#ffffff', grifo:C.creme, texto:C.creme, destaque:C.creme,
+           selo:{ fundo:C.creme, rotulo:C.apoio, cod:C.navy, pct:C.royal } }
+};
+
+const ARTES = [
+  { id:'s1', nome:'Carrossel 1 de 4 — ainda dá tempo', formato:'feed', tema:'claro',
+    fina:'NATAL 2026', forte:'AINDA DÁ\nTEMPO', forteTam:92, selo:false, foto:700,
+    dica:'Foto: as caixas embaixo da árvore de Natal',
+    rodape:'Entrego em Recife até 24/12.', canto:'arrasta →' },
+  { id:'s2', nome:'Carrossel 2 de 4 — garanta o seu', formato:'feed', tema:'claro',
+    fina:'SE AINDA NÃO COMPROU', forte:'GARANTA\nO SEU', forteTam:92, selo:true, foto:600,
+    dica:'Foto: o par embrulhado, na mão, com a árvore atrás',
+    rodape:'Presente para quem você ama.', canto:'' },
+  { id:'s3', nome:'Carrossel 3 de 4 — o verão chegando', formato:'feed', tema:'claro',
+    fina:'O VERÃO ESTÁ CHEGANDO', forte:'CONFORTO,\nBELEZA E\nQUALIDADE', forteTam:80, selo:false, foto:620,
+    dica:'Foto: o par calçado na areia molhada, na altura do joelho',
+    rodape:'A partir de R$ 49,90.', canto:'arrasta →' },
+  { id:'s4', nome:'Carrossel 4 de 4 — link na bio', formato:'feed', tema:'claro',
+    fina:'ACESSE O LINK NA BIO', forte:'UM PRESENTE\nQUE SE USA', forteTam:88, selo:true, foto:580,
+    dica:'Foto: o par limpo, no fundo branco',
+    rodape:'Entrego em Recife até 24/12. beblue.shop', canto:'' },
+  { id:'st1', nome:'Story — entrego até 24/12', formato:'story', tema:'claro',
+    fina:'AINDA DÁ TEMPO', forte:'ENTREGO\nATÉ 24/12', forteTam:120, selo:true, foto:720,
+    dica:'Foto: as caixas embaixo da árvore de Natal',
+    rodape:'Presente que a pessoa usa o verão inteiro.\n81 97342-5000', canto:'' },
+  { id:'st2', nome:'Story — preto e bordô', formato:'story', tema:'escuro',
+    fina:'TAMBÉM TENHO', forte:'PRETO E\nBORDÔ', forteTam:120, selo:true, foto:750,
+    dica:'Foto: o par preto e o bordô lado a lado, na areia seca',
+    rodape:'BLUE CLASSIC preto: 39-40 ao 43-44.\nBLUE WIND bordô: 35-36 ao 43-44.', canto:'' }
+];
+
+const MED = {
+  feed:  { L:1080, A:1350, barra:26, topo:92, lado:92, baixo:92, vao:40,
+           logo:40, logoLs:9, tag:11, tagLs:5, fina:26, finaLs:7, finaAlt:32,
+           seloAlt:59, rod:15, rodAlt:23, cantoTam:19 },
+  story: { L:1080, A:1920, barra:26, topo:200, lado:92, baixo:260, vao:44,
+           logo:44, logoLs:10, tag:12, tagLs:5, fina:28, finaLs:8, finaAlt:34,
+           seloAlt:69, rod:23, rodAlt:31, cantoTam:0 }
+};
+
+/* Canvas nao tem letter-spacing confiavel em todo navegador, entao desenho
+   caractere por caractere. A largura segue a mesma conta do CSS, menos o
+   espaco depois da ultima letra, para a centralizacao bater. */
+function largura(ctx, txt, ls){
+  let w = 0;
+  for (const ch of txt) w += ctx.measureText(ch).width + ls;
+  return Math.max(0, w - ls);
+}
+function escreve(ctx, txt, x, y, ls){
+  if (!ls) { ctx.fillText(txt, x, y); return; }
+  let cx = x;
+  for (const ch of txt){ ctx.fillText(ch, cx, y); cx += ctx.measureText(ch).width + ls; }
+}
+
+function desenha(cv, a, st){
+  const m = MED[a.formato], t = TEMA[a.tema];
+  const ctx = cv.getContext('2d');
+  cv.width = m.L; cv.height = m.A;
+  ctx.textBaseline = 'alphabetic';
+
+  ctx.fillStyle = t.fundo; ctx.fillRect(0, 0, m.L, m.A);
+  ctx.fillStyle = t.barra;
+  ctx.fillRect(0, 0, m.L, m.barra);
+  ctx.fillRect(0, m.A - m.barra, m.L, m.barra);
+
+  const x0 = m.lado, larg = m.L - m.lado * 2;
+  let y = m.topo;
+
+  // logotipo e assinatura, centralizados
+  ctx.textAlign = 'left';
+  ctx.fillStyle = t.logo;
+  ctx.font = `800 ${m.logo}px Archivo, sans-serif`;
+  let w = largura(ctx, 'BEBLUE', m.logoLs);
+  escreve(ctx, 'BEBLUE', (m.L - w) / 2, y + m.logo * 0.82, m.logoLs);
+  y += m.logo + 10;
+  ctx.fillStyle = t.tag;
+  ctx.font = `600 ${m.tag}px Inter, sans-serif`;
+  w = largura(ctx, 'SUA MELHOR ESCOLHA', m.tagLs);
+  escreve(ctx, 'SUA MELHOR ESCOLHA', (m.L - w) / 2, y + m.tag, m.tagLs);
+  y += 14 + m.vao;
+
+  // chamada em dois tempos
+  ctx.fillStyle = t.fina;
+  ctx.font = `500 ${m.fina}px Archivo, sans-serif`;
+  escreve(ctx, st.fina, x0, y + m.fina * 0.82, m.finaLs);
+  y += m.finaAlt + 12;
+
+  const linhas = st.forte.split('\n').filter(s => s.length);
+  const tam = a.forteTam, alt = Math.round(tam * (a.formato === 'story' ? 1.0 : 1.02));
+  ctx.font = `800 ${tam}px Archivo, sans-serif`;
+  ctx.fillStyle = t.forte;
+  linhas.forEach((ln, i) => {
+    const by = y + alt * i + tam * 0.80;
+    ctx.fillText(ln, x0, by);
+    if (i === linhas.length - 1 && ln.trim()){
+      const lw = ctx.measureText(ln).width;
+      const esp = a.formato === 'story' ? 13 : 10;
+      ctx.fillStyle = t.grifo;
+      ctx.fillRect(x0, by + (a.formato === 'story' ? 22 : 18), lw, esp);
+      ctx.fillStyle = t.forte;
+    }
+  });
+  y += alt * linhas.length + 8 + m.vao;
+
+  // selo do cupom
+  if (a.selo){
+    const p = a.formato === 'story'
+      ? { rot:13, cod:34, pad:28, altP:16, r:10, gap:14 }
+      : { rot:12, cod:28, pad:24, altP:14, r:8,  gap:12 };
+    ctx.font = `600 ${p.rot}px Inter, sans-serif`;
+    const wRot = largura(ctx, 'CUPOM', 4);
+    ctx.font = `800 ${p.cod}px Archivo, sans-serif`;
+    const wCod = ctx.measureText('NATAL').width + 2 * 4;
+    const wPct = ctx.measureText('20% OFF').width + 1 * 6;
+    const wSelo = p.pad * 2 + wRot + p.gap + wCod + p.gap + wPct;
+    const hSelo = m.seloAlt;
+    ctx.fillStyle = t.selo.fundo;
+    ctx.beginPath(); ctx.roundRect(x0, y, wSelo, hSelo, p.r); ctx.fill();
+    const base = y + hSelo - p.altP - (a.formato === 'story' ? 6 : 5);
+    let sx = x0 + p.pad;
+    ctx.fillStyle = t.selo.rotulo;
+    ctx.font = `600 ${p.rot}px Inter, sans-serif`;
+    escreve(ctx, 'CUPOM', sx, base, 4); sx += wRot + p.gap;
+    ctx.fillStyle = t.selo.cod;
+    ctx.font = `800 ${p.cod}px Archivo, sans-serif`;
+    escreve(ctx, 'NATAL', sx, base, 2); sx += wCod + p.gap;
+    ctx.fillStyle = t.selo.pct;
+    escreve(ctx, '20% OFF', sx, base, 1);
+    y += hSelo + m.vao;
+  }
+
+  // foto
+  const fh = a.foto, r = a.formato === 'story' ? 16 : 14;
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(x0, y, larg, fh, r); ctx.clip();
+  if (st.img){
+    const im = st.img;
+    const cobre = Math.max(larg / im.width, fh / im.height) * st.zoom;
+    const dw = im.width * cobre, dh = im.height * cobre;
+    const dx = x0 + (larg - dw) / 2 + st.dx, dy = y + (fh - dh) / 2 + st.dy;
+    ctx.drawImage(im, dx, dy, dw, dh);
+  } else {
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(x0, y, larg, fh);
+    ctx.strokeStyle = C.linha; ctx.lineWidth = 2;
+    ctx.strokeRect(x0 + 1, y + 1, larg - 2, fh - 2);
+    ctx.fillStyle = C.apoio; ctx.textAlign = 'center';
+    ctx.font = `400 ${a.formato === 'story' ? 17 : 15}px Inter, sans-serif`;
+    const pal = a.dica.split(' '); const ln = []; let at = '';
+    for (const p of pal){
+      if (ctx.measureText(at + ' ' + p).width > larg - 80 && at){ ln.push(at); at = p; }
+      else at = at ? at + ' ' + p : p;
+    }
+    ln.push(at);
+    const lh = a.formato === 'story' ? 26 : 23;
+    ln.forEach((l, i) => ctx.fillText(l, m.L / 2, y + fh / 2 - (ln.length - 1) * lh / 2 + i * lh + 6));
+    ctx.textAlign = 'left';
+  }
+  ctx.restore();
+  y += fh + m.vao;
+
+  // rodape
+  const rl = st.rodape.split('\n').filter(s => s.length);
+  rl.forEach((ln, i) => {
+    const destaque = a.formato === 'story' && i === rl.length - 1 && rl.length > 1;
+    ctx.fillStyle = destaque ? t.destaque : t.texto;
+    ctx.font = destaque ? `700 30px Archivo, sans-serif` : `400 ${m.rod}px Inter, sans-serif`;
+    escreve(ctx, ln, x0, y + (destaque ? 30 : m.rod) * 0.82 + i * (destaque ? 40 : m.rodAlt),
+            destaque ? 1 : 0);
+  });
+  if (a.canto && st.canto){
+    ctx.fillStyle = t.destaque;
+    ctx.font = `700 ${m.cantoTam}px Archivo, sans-serif`;
+    const wc = ctx.measureText(st.canto).width;
+    ctx.fillText(st.canto, m.L - m.lado - wc, y + m.rod * 0.82);
+  }
+}
+
+function contaPalavras(st){
+  return (st.fina + ' ' + st.forte + ' ' + st.rodape + ' ' + (st.canto || ''))
+         .split(/\s+/).filter(p => p.replace(/[^\p{L}\p{N}]/gu, '').length).length;
+}
+
+const grade = document.getElementById('grade');
+
+ARTES.forEach(a => {
+  const st = { fina:a.fina, forte:a.forte, rodape:a.rodape, canto:a.canto,
+               img:null, zoom:1, dx:0, dy:0 };
+
+  const cart = document.createElement('div');
+  cart.className = 'arte';
+  cart.innerHTML = `
+    <h2>${a.nome}</h2>
+    <div class="tela"><canvas id="cv-${a.id}"></canvas></div>
+    <div class="ctrl">
+      <div class="linha">
+        <button type="button" id="bf-${a.id}">Escolher foto</button>
+        <button type="button" id="br-${a.id}" disabled>Tirar foto</button>
+      </div>
+      <input type="file" id="in-${a.id}" accept="image/*" hidden>
+      <div class="zoom" id="zb-${a.id}">
+        <span>Zoom</span><input type="range" id="zm-${a.id}" min="100" max="260" value="100">
+        <span>arraste a foto para enquadrar</span>
+      </div>
+      <div>
+        <label for="tf-${a.id}">Linha fina</label>
+        <input type="text" id="tf-${a.id}" value="${a.fina}">
+      </div>
+      <div>
+        <label for="tg-${a.id}">Linha forte (uma por linha)</label>
+        <textarea id="tg-${a.id}">${a.forte}</textarea>
+      </div>
+      <div>
+        <label for="tr-${a.id}">Rodapé</label>
+        <textarea id="tr-${a.id}">${a.rodape}</textarea>
+      </div>
+      <div class="palavras" id="pl-${a.id}"></div>
+      <button type="button" class="forte" id="bd-${a.id}">Baixar PNG</button>
+    </div>`;
+  grade.appendChild(cart);
+
+  const cv = cart.querySelector(`#cv-${a.id}`);
+  const pl = cart.querySelector(`#pl-${a.id}`);
+  const zb = cart.querySelector(`#zb-${a.id}`);
+  const zm = cart.querySelector(`#zm-${a.id}`);
+  const br = cart.querySelector(`#br-${a.id}`);
+
+  function pinta(){
+    desenha(cv, a, st);
+    const n = contaPalavras(st);
+    pl.textContent = `${n} palavras — o limite do sistema de design é 25`;
+    pl.className = 'palavras' + (n > 25 ? ' estourou' : '');
+  }
+
+  cart.querySelector(`#tf-${a.id}`).addEventListener('input', e => { st.fina = e.target.value; pinta(); });
+  cart.querySelector(`#tg-${a.id}`).addEventListener('input', e => { st.forte = e.target.value; pinta(); });
+  cart.querySelector(`#tr-${a.id}`).addEventListener('input', e => { st.rodape = e.target.value; pinta(); });
+
+  const inp = cart.querySelector(`#in-${a.id}`);
+  cart.querySelector(`#bf-${a.id}`).addEventListener('click', () => inp.click());
+  inp.addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const url = URL.createObjectURL(f);
+    const im = new Image();
+    im.onload = () => { st.img = im; st.zoom = 1; st.dx = 0; st.dy = 0;
+                        zm.value = 100; zb.classList.add('on'); br.disabled = false; pinta(); };
+    im.onerror = () => alert('Não consegui abrir essa imagem. Tente um arquivo .jpg ou .png.');
+    im.src = url;
+  });
+  br.addEventListener('click', () => {
+    st.img = null; st.zoom = 1; st.dx = 0; st.dy = 0;
+    zb.classList.remove('on'); br.disabled = true; inp.value = ''; pinta();
+  });
+  zm.addEventListener('input', e => { st.zoom = Number(e.target.value) / 100; pinta(); });
+
+  // arrastar para enquadrar
+  let arr = false, px = 0, py = 0;
+  const esc = () => cv.width / cv.getBoundingClientRect().width;
+  cv.addEventListener('pointerdown', e => {
+    if (!st.img) return;
+    arr = true; px = e.clientX; py = e.clientY;
+    cv.classList.add('pegando'); cv.setPointerCapture(e.pointerId);
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!arr) return;
+    const k = esc();
+    st.dx += (e.clientX - px) * k; st.dy += (e.clientY - py) * k;
+    px = e.clientX; py = e.clientY; pinta();
+  });
+  const solta = e => { arr = false; cv.classList.remove('pegando');
+                       try { cv.releasePointerCapture(e.pointerId); } catch (_) {} };
+  cv.addEventListener('pointerup', solta);
+  cv.addEventListener('pointercancel', solta);
+
+  cart.querySelector(`#bd-${a.id}`).addEventListener('click', () => {
+    const l = document.createElement('a');
+    l.download = `beblue-natal-${a.id}.png`;
+    l.href = cv.toDataURL('image/png');
+    document.body.appendChild(l); l.click(); l.remove();
+  });
+
+  pinta();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(pinta);
+});
+</script>
+</body>
+</html>
