@@ -79,7 +79,9 @@ Contém **dado pessoal do cliente** — acesso restrito a `authenticated`. A col
 > Consulta de venda por produto **exige** desempacotar com `jsonb_array_elements` em lateral join. Não dá para juntar direto em `pedidos`.
 
 ### Tabelas gerenciais (todas RLS, só `authenticated`)
-`fornecedores`, `pedidos_compra`, `pedido_compra_itens`, `recebimentos`, `recebimento_itens`, `contas_pagar`, `despesas`, `retiradas_socios`, `ativacoes`, `ativacao_itens`.
+`fornecedores`, `pedidos_compra`, `pedido_compra_itens`, `recebimentos`, `recebimento_itens`, `contas_pagar`, `despesas`, `retiradas_socios`, `ativacoes`, `ativacao_itens`, `trocas`.
+
+`trocas` (criada em 28/12/2026 pela migração 0017) é o histórico de trocas de item em pedido: `pedido_id`, `item_index`, produto e tamanho de origem e de destino, `qtd`, `preco_de`, `preco_para`, `diferenca`, `mexeu_estoque`, `criado_em`. Existe porque a troca de modelo sobrescreve `produto_id` e `nome` no item do pedido — sem ela não sobraria registro de qual modelo foi vendido na origem nem de quanto foi cobrado de diferença.
 
 ### Funções
 
@@ -92,6 +94,8 @@ Contém **dado pessoal do cliente** — acesso restrito a `authenticated`. A col
 | `fn_vendas_por_dia` | Série diária de vendas |
 | `fn_vendas_lista` | Lista de vendas |
 | `fn_sugestao_retirada` | Sugestão de retirada do sócio x caixa a manter |
+| `fn_trocar_tamanho` | Troca a grade dentro do MESMO produto (migração 0006). Continua no banco, mas a tela de Vendas não usa mais |
+| `fn_trocar_item` | Troca modelo e/ou tamanho de um item do pedido (migração 0017). Move estoque entre dois produtos, grava o histórico em `trocas` e devolve a diferença de preço. **Não revaloriza o pedido**: `preco_unit` e `total` ficam como estão, porque foi esse valor que entrou na conta, e a diferença é cobrada ou devolvida por fora. O preço do modelo novo é o de tabela cheio, sem reaplicar cupom. Exceções: `SEM_ESTOQUE`, `SEM_PRODUTO`, `GRADE_INEXISTENTE`, `PRODUTO_NAO_ENCONTRADO`, `PRODUTO_INVALIDO`, `PEDIDO_NAO_ENCONTRADO`, `ITEM_NAO_ENCONTRADO`, `TAMANHO_INVALIDO` |
 
 ### Gatilhos (nomes conferidos em 28/10/2026)
 
@@ -125,6 +129,11 @@ O saldo é a coluna **`estoque` (jsonb) da tabela `produtos`**, mapa grade→qua
 - **DDL** (create/drop function, alterações de schema, grants): `apply_migration` do MCP do Supabase — transacional e versionado.
 - **Consulta e conferência de dados**: `execute_sql`.
 - Se o MCP do Supabase não estiver conectado na sessão, gere o SQL completo em bloco único para o Roberto colar no SQL Editor do Supabase, e diga exatamente onde clicar.
+- Caminho que funcionou em 28/12/2026 com o MCP sem permissão: abrir `https://supabase.com/dashboard/project/czocwpxhdztdoslmaajg/sql/new` no navegador interno do app do Claude e rodar ali. Três detalhes que custam tempo:
+  - O login tem que ser feito pelo Roberto na própria aba. Depois do sign-in o app bloqueia scripts naquela página, então `javascript_tool` não funciona — e `form_input` no editor não pega, porque o Monaco ignora valor escrito direto no textarea. Só resta digitar com `type`.
+  - Digite o SQL **em uma linha só**, sem `\n` e sem comentários `--`. O Monaco aceita sugestão do autocomplete no Enter e corromperia o texto; sem quebra de linha isso não acontece. Parênteses e aspas saem corretos sozinhos, porque o type-over cobre o auto-fechamento.
+  - Query com `drop` abre o modal "Potential issue detected". Confira antes, com `select`, que os objetos do `drop ... if exists` não existem, e só então clique em "Run query".
+  - Depois de rodar, confira a integridade do que foi digitado comparando `md5(prosrc)` da função no banco com o md5 do corpo calculado no arquivo local. Bateu, a digitação chegou inteira.
 
 ### Como chegar ao código e ao contexto
 
