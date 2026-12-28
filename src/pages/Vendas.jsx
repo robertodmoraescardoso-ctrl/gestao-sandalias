@@ -37,8 +37,12 @@ export default function Vendas() {
         if (error) setErro(error.message)
         setRows(data || []); setLoading(false)
       })
-    supabase.from('produtos').select('id, nome, tamanhos, estoque')
-      .then(({ data }) => setProdutos(data || []))
+    supabase.from('produtos').select('id, cod, nome, preco, tamanhos, estoque, ativo')
+      .order('nome')
+      .then(({ data, error }) => {
+        if (error) setErro(error.message)
+        setProdutos(data || [])
+      })
   }
   useEffect(carregar, [])
 
@@ -132,7 +136,7 @@ export default function Vendas() {
                       {(r.itens || []).length > 0 && (
                         <button type="button" onClick={() => setTrocar(r)}
                           className="text-xs font-medium text-ink/70 hover:text-ink px-2 py-1 rounded hover:bg-ink/5">
-                          Trocar tamanho
+                          Trocar item
                         </button>
                       )}
                     </td>
@@ -156,7 +160,7 @@ export default function Vendas() {
       </Card>
 
       {trocar && (
-        <TrocarTamanho pedido={trocar} produtos={produtos}
+        <TrocarItem pedido={trocar} produtos={produtos}
           onClose={() => setTrocar(null)}
           onSaved={() => { setTrocar(null); carregar() }} />
       )}
@@ -176,14 +180,14 @@ export default function Vendas() {
   )
 }
 
-/* Traduz a excecao crua do banco para uma frase util. A fn_trocar_tamanho
+/* Traduz a excecao crua do banco para uma frase util. A fn_trocar_item
    levanta erros no formato CODIGO|dado|dado, igual ao resto do sistema. */
 function mensagemDoErro(bruto) {
   const t = String(bruto || '')
   if (t.includes('Could not find the function') || t.includes('PGRST202')) {
-    return 'A função de troca ainda não existe no banco. Rode a migração 0006_troca_tamanho.sql no SQL Editor do Supabase antes de usar esta tela.'
+    return 'A função de troca ainda não existe no banco. Rode a migração 0017_troca_modelo.sql no SQL Editor do Supabase antes de usar esta tela.'
   }
-  const m = t.match(/(SEM_ESTOQUE|SEM_PRODUTO|GRADE_INEXISTENTE|PEDIDO_NAO_ENCONTRADO|ITEM_NAO_ENCONTRADO|TAMANHO_INVALIDO)\|?([^"]*)/)
+  const m = t.match(/(SEM_ESTOQUE|SEM_PRODUTO|GRADE_INEXISTENTE|PRODUTO_NAO_ENCONTRADO|PRODUTO_INVALIDO|PEDIDO_NAO_ENCONTRADO|ITEM_NAO_ENCONTRADO|TAMANHO_INVALIDO)\|?([^"]*)/)
   if (!m) return t || 'Não foi possível concluir a troca.'
   const [, codigo, resto] = m
   const p = (resto || '').split('|')
@@ -193,32 +197,67 @@ function mensagemDoErro(bruto) {
     return `O produto "${p[0]}" não foi encontrado no catálogo. Esse item do pedido não pode ser trocado por aqui.`
   if (codigo === 'GRADE_INEXISTENTE')
     return `O produto "${p[0]}" não tem a grade ${p[1]} cadastrada. Cadastre a grade antes de trocar.`
+  if (codigo === 'PRODUTO_NAO_ENCONTRADO')
+    return 'O modelo escolhido não existe mais no catálogo. Atualize a página e tente de novo.'
+  if (codigo === 'PRODUTO_INVALIDO') return 'Escolha o modelo para onde a troca vai.'
   if (codigo === 'PEDIDO_NAO_ENCONTRADO') return 'Pedido não encontrado. Atualize a página e tente de novo.'
   if (codigo === 'ITEM_NAO_ENCONTRADO') return 'Item não encontrado no pedido. Atualize a página e tente de novo.'
   return 'Informe um tamanho válido.'
 }
 
-function TrocarTamanho({ pedido, produtos, onClose, onSaved }) {
+/* Troca de modelo e/ou tamanho de um item do pedido, com a diferenca de preco
+   na tela antes de confirmar.
+
+   Regra do dinheiro (Roberto, 28/12/2026): o pedido NAO e revalorizado. O
+   preco_unit do item e o total continuam como estao, porque foi esse valor que
+   entrou na conta. A diferenca e cobrada ou devolvida por fora, no Pix. Mesma
+   logica do cupom retroativo em pedido ja pago.
+
+   A diferenca usa o preco de tabela cheio do modelo novo (produtos.preco),
+   sem reaplicar percentual de cupom. */
+function TrocarItem({ pedido, produtos, onClose, onSaved }) {
   const itens = pedido.itens || []
   const [idx, setIdx] = useState(0)
+  const [prodNovo, setProdNovo] = useState('')
   const [novo, setNovo] = useState('')
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState(null)
 
   const item = itens[idx] || {}
-  const prod = produtos.find((p) => String(p.id) === String(item.produto_id))
-  const grades = Array.isArray(prod?.tamanhos) ? prod.tamanhos : []
-  const estoqueDe = (t) => Number((prod?.estoque || {})[t] ?? 0)
-  const qtd = Number(item.qtd) || 0
+  const atual = produtos.find((p) => String(p.id) === String(item.produto_id))
 
-  // Com o estoque ja fora, a troca so passa se a grade nova tiver pecas.
+  /* Ao trocar de item, o modelo de destino volta a ser o proprio modelo do
+     item — assim o caso comum (so o tamanho muda) ja vem pronto. */
+  useEffect(() => {
+    setProdNovo(item.produto_id ? String(item.produto_id) : '')
+    setNovo(''); setErro(null)
+  }, [idx, item.produto_id])
+
+  // Modelos oferecidos: os ativos, mais o do proprio item se estiver inativo.
+  const modelos = produtos.filter((p) => p.ativo || String(p.id) === String(item.produto_id))
+  const destino = produtos.find((p) => String(p.id) === String(prodNovo)) || null
+  const grades = Array.isArray(destino?.tamanhos) ? destino.tamanhos : []
+  const estoqueDe = (p, t) => Number((p?.estoque || {})[t] ?? 0)
+
+  const qtd = Number(item.qtd) || 0
+  const precoPago = Number(item.preco_unit) || 0
+  const precoNovo = Number(destino?.preco) || 0
+  const diferenca = (precoNovo - precoPago) * qtd
+
+  const mesmoModelo = Boolean(destino) && String(destino.id) === String(item.produto_id)
+  const semMudanca = mesmoModelo && novo === (item.tamanho || '')
+
+  // Com o estoque ja fora, a troca so passa se a grade de destino tiver pecas.
   const mexeEstoque = Boolean(pedido.estoque_baixado)
-  const faltaEstoque = mexeEstoque && novo && estoqueDe(novo) < qtd
+  const faltaEstoque = mexeEstoque && destino && novo && estoqueDe(destino, novo) < qtd
 
   const confirmar = async () => {
     setErro(null); setSalvando(true)
-    const { error } = await supabase.rpc('fn_trocar_tamanho', {
-      p_pedido_id: pedido.id, p_item_index: idx, p_tamanho_novo: novo,
+    const { error } = await supabase.rpc('fn_trocar_item', {
+      p_pedido_id: pedido.id,
+      p_item_index: idx,
+      p_produto_novo: Number(prodNovo),
+      p_tamanho_novo: novo,
     })
     setSalvando(false)
     if (error) return setErro(mensagemDoErro(error.message || error.hint))
@@ -226,7 +265,7 @@ function TrocarTamanho({ pedido, produtos, onClose, onSaved }) {
   }
 
   return (
-    <Modal open onClose={onClose} title="Trocar tamanho" width="max-w-lg">
+    <Modal open onClose={onClose} title="Trocar item" width="max-w-lg">
       <div className="space-y-3">
         <div className="text-sm text-ink/60">
           Pedido <b className="text-ink">{pedido.codigo || pedido.id}</b>
@@ -234,56 +273,100 @@ function TrocarTamanho({ pedido, produtos, onClose, onSaved }) {
         </div>
 
         <Field label="Item do pedido">
-          <select className={inputCls} value={idx} onChange={(e) => { setIdx(Number(e.target.value)); setNovo(''); setErro(null) }}>
+          <select className={inputCls} value={idx} onChange={(e) => setIdx(Number(e.target.value))}>
             {itens.map((i, n) => (
               <option key={n} value={n}>
-                {i.nome} · {i.tamanho || 'sem tamanho'} · {i.qtd} pç
+                {i.nome} · {i.tamanho || 'sem tamanho'} · {i.qtd} pç · {brl(i.preco_unit)}
               </option>
             ))}
           </select>
         </Field>
 
-        {!prod ? (
+        {!atual ? (
           <div className="bg-alerta/10 text-alerta text-sm rounded-md p-3">
-            Este item não está ligado a um produto do catálogo, então não dá para trocar a grade por aqui.
+            Este item não está ligado a um produto do catálogo, então não dá para trocar por aqui.
           </div>
         ) : (
           <>
-            <Field label="Trocar para">
-              <select className={inputCls} value={novo} onChange={(e) => { setNovo(e.target.value); setErro(null) }}>
-                <option value="">Escolha a grade…</option>
-                {grades.filter((t) => t !== item.tamanho).map((t) => (
-                  <option key={t} value={t}>{t} — {num(estoqueDe(t))} em estoque</option>
+            <Field label="Trocar para o modelo">
+              <select className={inputCls} value={prodNovo}
+                onChange={(e) => { setProdNovo(e.target.value); setNovo(''); setErro(null) }}>
+                <option value="">Escolha o modelo…</option>
+                {modelos.map((p) => (
+                  <option key={p.id} value={String(p.id)}>
+                    {p.nome} — {brl(p.preco)}
+                    {String(p.id) === String(item.produto_id) ? ' (mesmo modelo)' : ''}
+                    {p.ativo ? '' : ' (inativo na loja)'}
+                  </option>
+                ))}
+              </select>
+            </Field>
+
+            <Field label="No tamanho">
+              <select className={inputCls} value={novo} disabled={!destino}
+                onChange={(e) => { setNovo(e.target.value); setErro(null) }}>
+                <option value="">{destino ? 'Escolha a grade…' : 'Escolha o modelo primeiro'}</option>
+                {grades.map((t) => (
+                  <option key={t} value={t}>
+                    {t} — {num(estoqueDe(destino, t))} em estoque
+                    {mesmoModelo && t === item.tamanho ? ' (atual)' : ''}
+                  </option>
                 ))}
               </select>
             </Field>
 
             <div className="border border-borda rounded-md p-3 text-sm space-y-1">
-              <div className="flex justify-between">
-                <span className="text-ink/50">Produto</span><b>{prod.nome}</b>
+              <div className="flex justify-between gap-3">
+                <span className="text-ink/50">Modelo</span>
+                <b className="text-right">
+                  {atual.nome}{destino && !mesmoModelo ? ` → ${destino.nome}` : ''}
+                </b>
               </div>
               <div className="flex justify-between">
-                <span className="text-ink/50">De</span>
-                <b>{item.tamanho || '—'} <span className="font-normal text-ink/45">({num(estoqueDe(item.tamanho))} em estoque)</span></b>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-ink/50">Para</span>
-                <b>{novo || '—'} {novo && <span className="font-normal text-ink/45">({num(estoqueDe(novo))} em estoque)</span>}</b>
+                <span className="text-ink/50">Tamanho</span>
+                <b>{item.tamanho || '—'}{novo ? ` → ${novo}` : ''}</b>
               </div>
               <div className="flex justify-between">
                 <span className="text-ink/50">Pares</span><b>{num(qtd)}</b>
               </div>
+              <div className="flex justify-between">
+                <span className="text-ink/50">Pago por par</span>
+                <b className="tnum">{brl(precoPago)}</b>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-ink/50">Preço do modelo novo</span>
+                <b className="tnum">{destino ? brl(precoNovo) : '—'}</b>
+              </div>
             </div>
+
+            {destino && novo && !semMudanca && (
+              <div className={'rounded-md p-3 ' + (diferenca < 0 ? 'bg-sand/15 text-[#8a6b1c]' : 'bg-ink/5')}>
+                <div className="text-[11px] uppercase tracking-wide opacity-60">
+                  {diferenca > 0 ? 'Cliente paga' : diferenca < 0 ? 'Devolver ao cliente' : 'Sem diferença'}
+                </div>
+                <div className="font-display font-bold text-xl tnum">{brl(Math.abs(diferenca))}</div>
+                <div className="text-xs mt-1 opacity-70">
+                  ({brl(precoNovo)} − {brl(precoPago)}) × {num(qtd)} par{qtd === 1 ? '' : 'es'}
+                </div>
+              </div>
+            )}
+
+            {semMudanca && (
+              <div className="bg-ink/5 text-ink/70 text-sm rounded-md p-3">
+                Esse já é o modelo e o tamanho do item. Nada a trocar.
+              </div>
+            )}
 
             <p className="text-xs text-ink/45">
               {mexeEstoque
-                ? `O estoque deste pedido já saiu. Ao confirmar, ${qtd} par(es) voltam para o tamanho ${item.tamanho || '—'} e saem do tamanho ${novo || 'escolhido'}.`
-                : 'O estoque deste pedido ainda não saiu (pedido pendente ou cancelado). A troca só corrige o tamanho registrado, sem mexer no estoque.'}
+                ? `O estoque deste pedido já saiu. Ao confirmar, ${qtd} par(es) voltam para ${atual.nome} ${item.tamanho || '—'} e saem de ${destino ? destino.nome : 'modelo escolhido'} ${novo || ''}.`
+                : 'O estoque deste pedido ainda não saiu (pedido pendente ou cancelado). A troca só corrige o que está registrado, sem mexer no estoque.'}
+              {' '}O total do pedido e o faturamento não mudam — a diferença é cobrada ou devolvida por fora.
             </p>
 
             {faltaEstoque && (
               <div className="bg-sand/15 text-[#8a6b1c] text-sm rounded-md p-3">
-                O tamanho {novo} tem {num(estoqueDe(novo))} em estoque e o pedido precisa de {num(qtd)}. A troca vai ser recusada.
+                {destino.nome} no tamanho {novo} tem {num(estoqueDe(destino, novo))} em estoque e o pedido precisa de {num(qtd)}. A troca vai ser recusada.
               </div>
             )}
           </>
@@ -293,7 +376,7 @@ function TrocarTamanho({ pedido, produtos, onClose, onSaved }) {
 
         <div className="flex justify-end gap-2 pt-1">
           <Button variant="ghost" onClick={onClose}>Cancelar</Button>
-          <Button onClick={confirmar} disabled={!prod || !novo || salvando}>
+          <Button onClick={confirmar} disabled={!atual || !destino || !novo || semMudanca || salvando}>
             {salvando ? 'Trocando…' : 'Confirmar troca'}
           </Button>
         </div>
