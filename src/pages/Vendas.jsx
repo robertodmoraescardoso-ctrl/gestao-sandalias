@@ -48,36 +48,95 @@ function diaDaSemana(d) {
     .toLocaleDateString('pt-BR', { weekday: 'long' })
 }
 
+/* Jeito de falar da Beblue no WhatsApp. O guia completo esta em
+   GUIA-DE-VOZ-WHATSAPP.md, na raiz do repositorio. Em resumo: fala o
+   Roberto, na primeira pessoa, com o primeiro nome do cliente; frase curta;
+   sem emoji; no maximo um ponto de exclamacao; "a gente troca", nunca
+   "efetuamos a troca"; e em vez de "conforto e qualidade", uma frase sobre
+   o que o cliente comprou de fato.
+
+   A loja e a Beblue. A sandalia e da marca Blue. */
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+const totalPares = (pedido) =>
+  (pedido.itens || []).reduce((s, i) => s + (Number(i.qtd) || 0), 0)
+
+/* O que o pedido tem de especial, lido pelo nome do produto.
+     3 pares ou mais        -> pedido grande
+     2 pares                -> dois pares
+     tem bordo no nome      -> a cor que esta virando tendencia
+     branco (ou off white)
+       com preto            -> a elegante
+     branco sem outra cor   -> o basico bem feito
+     qualquer outro         -> so o nome do modelo */
+function perfilDoPedido(pedido) {
+  const pares = totalPares(pedido)
+  const item = (pedido.itens || [])[0] || {}
+  const modelo = String(item.nome || '').trim()
+  const n = semAcento(modelo)
+  if (pares >= 3) return { tipo: 'muitos', pares }
+  if (pares === 2) return { tipo: 'dois', pares }
+  if (n.includes('bordo')) return { tipo: 'bordo', modelo }
+  const branco = n.includes('branc') || n.includes('off white')
+  if (branco && n.includes('pret')) return { tipo: 'elegante', modelo }
+  if (branco) return { tipo: 'basico', modelo }
+  return { tipo: 'outro', modelo }
+}
+
+/* Frase do modelo no momento em que o pagamento cai. */
+function fraseConfirmado(perfil) {
+  const m = perfil.modelo
+  switch (perfil.tipo) {
+    case 'muitos': return `São ${perfil.pares} pares, e já estou separando tudo com cuidado.`
+    case 'bordo': return `Boa escolha a ${m}. O bordô é a cor que está virando tendência.`
+    case 'elegante': return `A ${m} é das mais elegantes da Blue.`
+    case 'basico': return `A ${m} é o básico bem feito, combina com tudo.`
+    default: return ''
+  }
+}
+
+/* Frase do modelo quando o pedido chega na mao do cliente. */
+function fraseEntregue(perfil) {
+  const m = perfil.modelo
+  switch (perfil.tipo) {
+    case 'muitos': return `Espero que use bastante os seus ${perfil.pares} pares.`
+    case 'dois': return 'Espero que use bastante os dois pares.'
+    case 'bordo': return `Espero que curta a ${m}. O bordô está virando tendência, e você saiu na frente.`
+    case 'elegante': return `Espero que goste da ${m}. O branco com preto deixa qualquer roupa elegante.`
+    case 'basico': return `Espero que goste da ${m}, o básico bem feito que vai com tudo.`
+    default: return m ? `Espero que goste da ${m}.` : 'Espero que goste das sandálias.'
+  }
+}
+
 function mensagemWhats(pedido, status) {
   const nome = primeiroNome(pedido.cliente_nome)
   const oi = nome ? `Oi, ${nome}!` : 'Oi!'
   const cod = pedido.codigo || pedido.id
   const retirada = (pedido.modo_entrega || 'entrega') === 'retirada'
   const abre = `${oi} Aqui é o Roberto, da Beblue.`
+  const perfil = perfilDoPedido(pedido)
+  const junta = (...partes) => partes.filter(Boolean).join(' ')
 
   if (status === 'confirmado') {
-    if (retirada) {
-      return `${abre} Seu pagamento do pedido ${cod} caiu, obrigado pela compra. `
-        + 'Suas sandálias já estão separadas para retirada na Rua Ibiapaba, 90, na Tamarineira. '
-        + 'Me diz por aqui o melhor horário para você passar.'
-    }
-    const prazo = pedido.previsao_entrega
-      ? ` A previsão de entrega é até ${diaDaSemana(pedido.previsao_entrega)}, ${dataBR(pedido.previsao_entrega)}.`
-      : ''
-    return `${abre} Seu pagamento do pedido ${cod} caiu, obrigado pela compra.${prazo}`
+    const fim = retirada
+      ? 'Está tudo separado para retirada na Rua Ibiapaba, 90, na Tamarineira. Me diz por aqui o melhor horário para você passar.'
+      : pedido.previsao_entrega
+        ? `A entrega chega até ${diaDaSemana(pedido.previsao_entrega)}, ${dataBR(pedido.previsao_entrega).slice(0, 5)}, e eu te aviso quando sair.`
+        : 'Eu te aviso por aqui quando sair para entrega.'
+    return junta(abre, `Seu pagamento do pedido ${cod} caiu, obrigado.`, fraseConfirmado(perfil), fim)
   }
 
   if (status === 'enviado') {
-    return `${abre} Seu pedido ${cod} acabou de sair para entrega. `
-      + 'Se precisar deixar algum recado na portaria, ou se outra pessoa for receber por você, é só me avisar por aqui.'
+    return junta(abre, `Seu pedido ${cod} saiu para entrega agora.`,
+      'Se precisar deixar recado na portaria, ou se outra pessoa for receber por você, me avisa por aqui.')
   }
 
   if (status === 'entregue') {
     const inicio = retirada
-      ? `${abre} Obrigado por passar aqui para buscar o pedido ${cod}.`
-      : `${abre} Seu pedido ${cod} acabou de ser entregue.`
-    return `${inicio} Espero que goste das sandálias. `
-      + 'Se o tamanho ou qualquer outra coisa não ficar certo, me chama por aqui que a gente troca sem complicação.'
+      ? `Obrigado por passar aqui para buscar o pedido ${cod}.`
+      : `Seu pedido ${cod} acabou de ser entregue.`
+    return junta(abre, inicio, fraseEntregue(perfil),
+      'Se o tamanho não ficar certo, me chama por aqui que a gente troca.')
   }
 
   return ''
