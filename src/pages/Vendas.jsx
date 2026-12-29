@@ -13,7 +13,141 @@ const statusInfo = {
 }
 const VALIDAS = ['entregue', 'confirmado', 'pago_declarado']
 
-const CAMPOS = 'id, codigo, itens, total, cliente_nome, status, criado_em, forma_pagamento, parcelas, taxa_valor, valor_liquido, estoque_baixado, cupom, cupom_id, desconto_valor, comissao_valor, previsao_entrega, cliente_email, modo_entrega'
+const CAMPOS = 'id, codigo, itens, total, cliente_nome, status, criado_em, forma_pagamento, parcelas, taxa_valor, valor_liquido, estoque_baixado, cupom, cupom_id, desconto_valor, comissao_valor, previsao_entrega, cliente_email, cliente_celular, modo_entrega'
+
+/* Aviso pelo WhatsApp, com a mensagem pronta.
+
+   Nao e envio automatico. O botao abre a conversa com o cliente no WhatsApp
+   do proprio Roberto, com o texto ja escrito, e e ele quem toca em enviar.
+   Escolha de 29/12/2026: e de graca, sai do numero da loja e fica pessoal.
+   O automatico exigiria a API oficial do WhatsApp Business, paga por
+   mensagem e com cadastro na Meta.
+
+   O link precisa ser um <a> clicado pela pessoa. Abrir com window.open
+   depois de salvar o status (que e assincrono) seria bloqueado pelo
+   navegador como pop-up. */
+const AVISA_WHATS = ['confirmado', 'enviado', 'entregue']
+
+/* Celular so com digitos, no formato que o wa.me aceita: 55 + DDD + numero.
+   A loja grava do jeito que o cliente digitou, entao chega com parenteses,
+   traco, espaco, com ou sem o 55 na frente. */
+function foneWhats(celular) {
+  const d = String(celular || '').replace(/\D/g, '').replace(/^0+/, '')
+  const com55 = d.length === 10 || d.length === 11 ? '55' + d : d
+  return /^55\d{10,11}$/.test(com55) ? com55 : null
+}
+
+function primeiroNome(nome) {
+  const n = String(nome || '').trim().split(/\s+/)[0] || ''
+  return n ? n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() : ''
+}
+
+function diaDaSemana(d) {
+  if (!d) return ''
+  return new Date(String(d).slice(0, 10) + 'T12:00:00')
+    .toLocaleDateString('pt-BR', { weekday: 'long' })
+}
+
+/* Jeito de falar da Beblue no WhatsApp. O guia completo esta em
+   GUIA-DE-VOZ-WHATSAPP.md, na raiz do repositorio. Em resumo: fala o
+   Roberto, na primeira pessoa, com o primeiro nome do cliente; frase curta;
+   sem emoji; no maximo um ponto de exclamacao; "a gente troca", nunca
+   "efetuamos a troca"; e em vez de "conforto e qualidade", uma frase sobre
+   o que o cliente comprou de fato.
+
+   A loja e a Beblue. A sandalia e da marca Blue. */
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+const totalPares = (pedido) =>
+  (pedido.itens || []).reduce((s, i) => s + (Number(i.qtd) || 0), 0)
+
+/* O que o pedido tem de especial, lido pelo nome do produto.
+     3 pares ou mais        -> pedido grande
+     2 pares                -> dois pares
+     tem bordo no nome      -> a cor que esta virando tendencia
+     branco (ou off white)
+       com preto            -> a elegante
+     branco sem outra cor   -> o basico bem feito
+     qualquer outro         -> so o nome do modelo */
+function perfilDoPedido(pedido) {
+  const pares = totalPares(pedido)
+  const item = (pedido.itens || [])[0] || {}
+  const modelo = String(item.nome || '').trim()
+  const n = semAcento(modelo)
+  if (pares >= 3) return { tipo: 'muitos', pares }
+  if (pares === 2) return { tipo: 'dois', pares }
+  if (n.includes('bordo')) return { tipo: 'bordo', modelo }
+  const branco = n.includes('branc') || n.includes('off white')
+  if (branco && n.includes('pret')) return { tipo: 'elegante', modelo }
+  if (branco) return { tipo: 'basico', modelo }
+  return { tipo: 'outro', modelo }
+}
+
+/* Frase do modelo no momento em que o pagamento cai. */
+function fraseConfirmado(perfil) {
+  const m = perfil.modelo
+  switch (perfil.tipo) {
+    case 'muitos': return `São ${perfil.pares} pares, e já estou separando tudo com cuidado.`
+    case 'bordo': return `Boa escolha a ${m}. O bordô é a cor que está virando tendência.`
+    case 'elegante': return `A ${m} é das mais elegantes da Blue.`
+    case 'basico': return `A ${m} é o básico bem feito, combina com tudo.`
+    default: return ''
+  }
+}
+
+/* Frase do modelo quando o pedido chega na mao do cliente. */
+function fraseEntregue(perfil) {
+  const m = perfil.modelo
+  switch (perfil.tipo) {
+    case 'muitos': return `Espero que use bastante os seus ${perfil.pares} pares.`
+    case 'dois': return 'Espero que use bastante os dois pares.'
+    case 'bordo': return `Espero que curta a ${m}. O bordô está virando tendência, e você saiu na frente.`
+    case 'elegante': return `Espero que goste da ${m}. O branco com preto deixa qualquer roupa elegante.`
+    case 'basico': return `Espero que goste da ${m}, o básico bem feito que vai com tudo.`
+    default: return m ? `Espero que goste da ${m}.` : 'Espero que goste das sandálias.'
+  }
+}
+
+function mensagemWhats(pedido, status) {
+  const nome = primeiroNome(pedido.cliente_nome)
+  const oi = nome ? `Oi, ${nome}!` : 'Oi!'
+  const cod = pedido.codigo || pedido.id
+  const retirada = (pedido.modo_entrega || 'entrega') === 'retirada'
+  const abre = `${oi} Aqui é o Roberto, da Beblue.`
+  const perfil = perfilDoPedido(pedido)
+  const junta = (...partes) => partes.filter(Boolean).join(' ')
+
+  if (status === 'confirmado') {
+    const fim = retirada
+      ? 'Está tudo separado para retirada na Rua Ibiapaba, 90, na Tamarineira. Me diz por aqui o melhor horário para você passar.'
+      : pedido.previsao_entrega
+        ? `A entrega chega até ${diaDaSemana(pedido.previsao_entrega)}, ${dataBR(pedido.previsao_entrega).slice(0, 5)}, e eu te aviso quando sair.`
+        : 'Eu te aviso por aqui quando sair para entrega.'
+    return junta(abre, `Seu pagamento do pedido ${cod} caiu, obrigado.`, fraseConfirmado(perfil), fim)
+  }
+
+  if (status === 'enviado') {
+    return junta(abre, `Seu pedido ${cod} saiu para entrega agora.`,
+      'Se precisar deixar recado na portaria, ou se outra pessoa for receber por você, me avisa por aqui.')
+  }
+
+  if (status === 'entregue') {
+    const inicio = retirada
+      ? `Obrigado por passar aqui para buscar o pedido ${cod}.`
+      : `Seu pedido ${cod} acabou de ser entregue.`
+    return junta(abre, inicio, fraseEntregue(perfil),
+      'Se o tamanho não ficar certo, me chama por aqui que a gente troca.')
+  }
+
+  return ''
+}
+
+function linkWhats(pedido, status) {
+  const fone = foneWhats(pedido.cliente_celular)
+  if (!fone) return null
+  const msg = mensagemWhats(pedido, status)
+  return `https://wa.me/${fone}` + (msg ? `?text=${encodeURIComponent(msg)}` : '')
+}
 
 function dataHora(d) {
   if (!d) return '—'
@@ -129,6 +263,13 @@ export default function Vendas() {
                         className="text-xs font-medium text-ink/70 hover:text-ink px-2 py-1 rounded hover:bg-ink/5 mr-1">
                         Status
                       </button>
+                      {AVISA_WHATS.includes(r.status) && linkWhats(r, r.status) && (
+                        <a href={linkWhats(r, r.status)} target="_blank" rel="noopener noreferrer"
+                          title="Abre a conversa com o cliente e a mensagem pronta. Você toca em enviar."
+                          className="inline-block text-xs font-medium text-[#1d7a4a] hover:text-[#145c37] px-2 py-1 rounded hover:bg-[#1d7a4a]/10 mr-1">
+                          WhatsApp
+                        </a>
+                      )}
                       <button type="button" onClick={() => setCupomDe(r)}
                         className="text-xs font-medium text-ink/70 hover:text-ink px-2 py-1 rounded hover:bg-ink/5 mr-1">
                         {r.cupom ? `Cupom ${r.cupom}` : 'Lançar cupom'}
@@ -508,8 +649,11 @@ function MudarStatus({ pedido, onClose, onSaved }) {
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState(null)
   const [aviso, setAviso] = useState(null)
+  const [salvo, setSalvo] = useState(false)
 
   const tipoEmail = DISPARA_EMAIL[novo]
+  const fone = foneWhats(pedido.cliente_celular)
+  const whats = AVISA_WHATS.includes(novo) && fone ? linkWhats(pedido, novo) : null
   const mudou = novo !== pedido.status
   const temEmail = Boolean(pedido.cliente_email)
 
@@ -530,12 +674,46 @@ function MudarStatus({ pedido, onClose, onSaved }) {
       if (error || (data && data.ok === false)) {
         setSalvando(false)
         const m = (data && data.erro) || (error && error.message) || 'falha desconhecida'
+        setSalvo(Boolean(whats))
         return setAviso(`Status salvo, mas o e-mail não saiu: ${m}. Veja em Cupons > histórico ou tente de novo.`)
       }
     }
 
     setSalvando(false)
+    /* Quando o status tem aviso de WhatsApp, a janela fica aberta com o botao
+       em destaque, para o Roberto avisar o cliente antes de fechar. */
+    if (whats) return setSalvo(true)
     onSaved()
+  }
+
+  if (salvo) {
+    return (
+      <Modal open onClose={onSaved} title="Status do pedido" width="max-w-md">
+        <div className="space-y-3">
+          <div className="bg-[#1d7a4a]/10 text-[#145c37] text-sm rounded-md p-3">
+            Status salvo como <b>{(STATUS.find(([v]) => v === novo) || [])[1] || novo}</b>.
+            {tipoEmail && enviarEmail && temEmail && !aviso && <> O e-mail saiu para {pedido.cliente_email}.</>}
+          </div>
+          {aviso && <div className="bg-sand/15 text-[#8a6b1c] text-sm rounded-md p-3">{aviso}</div>}
+
+          <div className="border border-borda rounded-md p-3 text-sm">
+            <div className="text-ink/50 text-xs mb-1">Mensagem para {pedido.cliente_nome || 'o cliente'} · +{fone}</div>
+            <div className="whitespace-pre-line">{mensagemWhats(pedido, novo)}</div>
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={onSaved}>Fechar</Button>
+            <a href={whats} target="_blank" rel="noopener noreferrer" onClick={() => setTimeout(onSaved, 300)}
+              className="inline-flex items-center rounded-md bg-[#1d7a4a] hover:bg-[#145c37] text-white text-sm font-semibold px-4 py-2">
+              Avisar no WhatsApp
+            </a>
+          </div>
+          <p className="text-xs text-ink/50">
+            Abre a conversa com o cliente e a mensagem já escrita. Dá para mudar o texto antes de tocar em enviar.
+          </p>
+        </div>
+      </Modal>
+    )
   }
 
   return (
@@ -577,6 +755,18 @@ function MudarStatus({ pedido, onClose, onSaved }) {
           ) : (
             <div className="bg-sand/15 text-[#8a6b1c] text-sm rounded-md p-3">
               Este pedido não tem e-mail do cliente, então nenhum aviso será enviado.
+            </div>
+          )
+        )}
+
+        {AVISA_WHATS.includes(novo) && (
+          fone ? (
+            <div className="text-sm bg-[#1d7a4a]/10 text-[#145c37] rounded-md p-3">
+              Depois de salvar, aparece o botão <b>Avisar no WhatsApp</b> para +{fone}, com a mensagem pronta.
+            </div>
+          ) : (
+            <div className="bg-sand/15 text-[#8a6b1c] text-sm rounded-md p-3">
+              Este pedido não tem um celular válido, então não dá para avisar no WhatsApp.
             </div>
           )
         )}
